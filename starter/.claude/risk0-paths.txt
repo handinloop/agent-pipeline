@@ -1,0 +1,8 @@
+^docs/
+\.md$
+_test\.go$
+^test/
+^tests/
+_test\.dart$
+\.test\.[jt]sx?$
+\.spec\.[jt]sx?$

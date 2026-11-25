@@ -1,0 +1,30 @@
+# This repository's own CI: lint every workflow and script, and test the default path lists.
+name: selftest
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color .github/workflows/*.yml starter/.github/workflows/*.yml
+      - name: shellcheck
+        run: shellcheck scripts/*.sh tests/*.sh starter/.claude/hooks/*.sh
+      - name: path lists
+        run: bash tests/paths.sh
+      - name: guard hook
+        run: bash tests/hook.sh
+      - name: reference docs are current
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 scripts/gen-reference.py --check

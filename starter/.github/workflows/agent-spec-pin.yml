@@ -1,0 +1,11 @@
+# Pins the approved spec. Make "spec / pin" a required check.
+name: agent-spec-pin
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  spec:
+    uses: handinloop/agent-pipeline/.github/workflows/spec-pin.yml@v0

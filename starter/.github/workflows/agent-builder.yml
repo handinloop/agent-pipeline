@@ -1,0 +1,24 @@
+# Build: an admin or maintainer labels the issue `agent:build` (approving the spec);
+# revise: the router App labels the PR `agent:revise` after QA.
+name: agent-builder
+on:
+  issues:
+    types: [labeled]
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+jobs:
+  builder:
+    if: github.event.label.name == 'agent:build' || github.event.label.name == 'agent:revise'
+    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0
+    with:
+      builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
+      builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}
+      router-app-client-id: ${{ vars.AGENT_ROUTER_CLIENT_ID }}
+      router-app-slug: ${{ vars.AGENT_ROUTER_SLUG }}
+      setup-command: ""          # e.g. make agent-setup
+    secrets: inherit

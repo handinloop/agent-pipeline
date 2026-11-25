@@ -1,0 +1,15 @@
+[
+  {"name": "agent:scoping", "color": "5319e7", "description": "Agent pipeline: the scoper writes the spec"},
+  {"name": "agent:build", "color": "5319e7", "description": "Agent pipeline: spec approved (admin or maintain); the builder implements it"},
+  {"name": "agent:qa", "color": "5319e7", "description": "Agent pipeline: QA reviews the PR against the approved spec"},
+  {"name": "agent:revise", "color": "5319e7", "description": "Agent pipeline: the builder addresses QA findings"},
+  {"name": "needs-human:clarify", "color": "d93f0b", "description": "Agent pipeline: open questions, or a spec to split"},
+  {"name": "needs-human:spec-approval", "color": "d93f0b", "description": "Agent pipeline: spec ready for a person to approve"},
+  {"name": "needs-human:review", "color": "d93f0b", "description": "Agent pipeline: QA passed; a person reviews and merges"},
+  {"name": "needs-human:blocked", "color": "b60205", "description": "Agent pipeline: stopped; a person answers, then restarts the stage"},
+  {"name": "risk:0", "color": "c2e0c6", "description": "Docs and tests only"},
+  {"name": "risk:1", "color": "fef2c0", "description": "Ordinary code"},
+  {"name": "risk:2", "color": "f9d0c4", "description": "Protected paths (.claude/risk2-paths.txt)"},
+  {"name": "size:large", "color": "fbca04", "description": "Over the size threshold of added lines"},
+  {"name": "allow:risk-2", "color": "000000", "description": "A person (admin or maintain) lets the agent change protected paths for this issue"}
+]

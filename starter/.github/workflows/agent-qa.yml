@@ -1,0 +1,22 @@
+# QA: the router App labels an agent PR `agent:qa` after a build. Make "agent-qa" a required check.
+name: agent-qa
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+  checks: read
+  statuses: write
+jobs:
+  qa:
+    if: github.event.label.name == 'agent:qa'
+    uses: handinloop/agent-pipeline/.github/workflows/qa.yml@v0
+    with:
+      builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}
+      router-app-client-id: ${{ vars.AGENT_ROUTER_CLIENT_ID }}
+      router-app-slug: ${{ vars.AGENT_ROUTER_SLUG }}
+      e2e-workflow: ""           # e.g. e2e.yml
+    secrets: inherit

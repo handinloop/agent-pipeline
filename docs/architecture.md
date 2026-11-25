@@ -1,0 +1,101 @@
+# Architecture and threat model
+
+## Principles
+
+- **The tracker is the state machine.** An agent acts only on an issue in its trigger
+  state, and the workflow, not the agent, moves it on.
+- **People own the gates.** Spec approval (admin or maintain role), merge and deploy are
+  human actions. Agents and machine accounts can request a gate but never pass one.
+- **The builder never grades its own work.** QA is a separate agent, reading its
+  instructions from the default branch.
+- **Deterministic code for control, the model for judgement.** Transitions, tiers,
+  budgets and CI results are computed by workflow steps.
+- **Trusted records come only from jobs that run no agent code.** An agent can run code,
+  and code can read any token in its job.
+- **Every loop has a budget**, and a run that stops, fails or does nothing ends at a person.
+
+## States
+
+| Label | Set by | Next |
+| --- | --- | --- |
+| `agent:scoping` | a person with write access | `needs-human:spec-approval`, `needs-human:clarify` or `needs-human:blocked` |
+| `needs-human:clarify` | publish job | a person answers or splits, then re-adds `agent:scoping` |
+| `needs-human:spec-approval` | publish job | a person (admin or maintain) adds `agent:build` |
+| `agent:build` | a person (admin or maintain) | `agent:qa` on the PR, or `needs-human:blocked` |
+| `agent:qa` (PR) | router App, or a person (admin or maintain) | `needs-human:review` and the `agent-qa` status, `agent:revise` or `needs-human:blocked` |
+| `agent:revise` (PR) | router App only | `agent:qa`, or `needs-human:blocked` |
+| `needs-human:review` (PR) | router App | a person merges |
+| `needs-human:blocked` | any publish job, spec-pin, protected-paths | a person answers and restarts the stage |
+| `allow:risk-2` | a person (admin or maintain) | removed on merge |
+
+## Three jobs per agent workflow
+
+```
+route (no agent code)          agent                              publish (no agent code)
+- who asked, which role        - builder App token (code writers)  - reads .agent-out/ as data
+- records approvals            - or read-only GITHUB_TOKEN (QA)     - posts as github-actions[bot]
+- pins inputs to files         - writes .agent-out/                 - moves labels as the router App
+```
+
+Trusted steps never share a job with the agent: an agent can write `$GITHUB_ENV` or
+`$GITHUB_PATH`, or replace files a later step runs. Outputs cross jobs only as artifacts,
+which the publish job treats as data: it strips any `<!-- agent:` marker lines before
+adding its own.
+
+## Identities
+
+| Identity | Where it exists | Permissions | Trusted for |
+| --- | --- | --- | --- |
+| `github-actions[bot]` | route and publish jobs | per job, at most issues/pull-requests write | the only author whose marker comments routing reads |
+| Router App | route and publish jobs | Issues, Pull requests | labels that start the next workflow (`agent:qa`, `agent:revise`) |
+| Builder App | scoper, builder, CI fixer agent jobs | Contents, Pull requests (no Issues, no Workflows) | nothing |
+
+Labels applied with `GITHUB_TOKEN` don't start other workflows, which is why the
+hand-offs use the router App. Workflows that accept a bot's label check it came from
+`<router-slug>[bot]`.
+
+## Pinned inputs
+
+- **The spec** is the file at the commit recorded when a person added `agent:build`.
+  The builder and QA read that version, never the branch's current one, and `spec-pin`
+  fails the PR if the file changes afterwards.
+- **QA findings** for a revise round are the latest verdict posted by `github-actions[bot]`.
+- **Approval records and verdicts** are matched by author (`github-actions[bot]`) and by
+  marker; a comment with the right marker from anyone else is ignored.
+
+## Threats and controls
+
+| Threat | Control |
+| --- | --- |
+| Injected text in an issue, PR, log or Jira field steers an agent | agents treat it as data; tool allowlists per role; agents can't post or label; outputs are posted by workflows |
+| An agent forges an approval or a verdict | only `github-actions[bot]` records count, and no agent job holds a token that can post as it |
+| A machine account (or a Claude cloud session) approves a spec | `agent:build` counts only from the admin or maintain role (`role_name`); refusals end green with a comment |
+| The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |
+| The builder edits the spec it was approved against | `spec-pin` (required check) |
+| The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |
+| The builder changes CI or workflows | the builder App has no Workflows permission; GitHub refuses the push |
+| An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it |
+| An agent skips QA by adding `needs-human:review` itself | the required `agent-qa` commit status, set only by the QA publish job on the exact commit QA reviewed |
+| Someone edits a `github-actions[bot]` record (people with write access can edit others' comments) | records count only if never edited; QA rounds are counted from label events, which can't be edited |
+| A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
+| A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
+| Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection |
+| Secrets leak through agent output | agents may not read env or `/proc`; the Jira publish job scans for secret patterns; transcripts are scrubbed |
+
+## What is left over
+
+- **The builder job holds the builder App token while it runs code**, so a hijacked
+  builder could push to `agent/*` branches or edit PRs, though not issues, labels or
+  workflows. For repositories with high-risk code, split further: a read-only agent job
+  uploads a patch, and a trusted job pushes it.
+- **Pull-request workflows run the PR's own copy.** The builder can't change workflow
+  files, but a person's PR could weaken a caller. CODEOWNERS on `.github/` is the
+  backstop; an organisation ruleset's required workflows give a hard guarantee.
+- **The Claude credential is in the agent's environment.** It gives no GitHub access, but
+  treat a suspected leak as you would any secret: rotate it.
+- **Transcripts** are kept only by the builder job today.
+- **The read-to-approve window.** The route job checks the branch didn't move after the
+  approval label, not between a person reading the spec and adding the label. The
+  approval comment names the commit approved; check it matches what you read.
+- **The Jira override label** can be added by anyone who can edit the Jira issue. Restrict
+  who can edit labels in the Jira project, or don't use `allow-risk-2` there.

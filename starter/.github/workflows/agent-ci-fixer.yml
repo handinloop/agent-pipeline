@@ -1,0 +1,21 @@
+# CI fixer: one fix attempt when CI fails on an agent/issue-<n> branch.
+name: agent-ci-fixer
+on:
+  workflow_run:
+    workflows: [ci]              # the names of your CI workflows
+    types: [completed]
+    branches: ['agent/issue-*']
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+jobs:
+  ci-fixer:
+    uses: handinloop/agent-pipeline/.github/workflows/ci-fixer.yml@v0
+    with:
+      builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
+      builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}
+      router-app-client-id: ${{ vars.AGENT_ROUTER_CLIENT_ID }}
+      setup-command: ""
+    secrets: inherit

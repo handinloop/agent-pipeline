@@ -1,0 +1,6 @@
+(^|/)(payments?|billing|invoices?|auth|authz)/
+^infra/
+^\.github/
+^\.claude/
+^CLAUDE\.md$
+^\.mcp\.json$

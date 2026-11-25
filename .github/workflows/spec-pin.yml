@@ -1,0 +1,59 @@
+# Reusable workflow: pin the approved spec. Make it a required check.
+#
+# Once a person approves (agent:build), the builder workflow records the spec's git blob
+# as github-actions[bot]. A spec that changes afterwards, by the builder or anyone else,
+# fails the PR and labels the issue needs-human:blocked. Before approval there is
+# nothing to pin, and non-agent PRs always pass. Records count only if never edited.
+name: spec-pin
+
+on:
+  workflow_call:
+    inputs:
+      spec-dir:
+        description: 'Folder that holds the specs, without a trailing slash.'
+        type: string
+        default: docs/specs
+
+permissions:
+  contents: read
+
+jobs:
+  pin:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number }}
+          SPEC_DIR: ${{ inputs.spec-dir }}
+        run: |
+          set -euo pipefail
+          [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] || exit 0
+          [[ "$BRANCH" =~ ^agent/issue-([0-9]+)$ ]] || exit 0
+          n=${BASH_REMATCH[1]}
+          rec=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" \
+            | jq -rs 'add // [] | map(select(.user.login == "github-actions[bot]" and .created_at == .updated_at and (.body | startswith("<!-- agent:spec-approved v1 ")))) | last | .body // ""' \
+            | head -1)
+          if [ -z "$rec" ]; then echo "Not approved yet: nothing to pin."; exit 0; fi
+          blob=$(sed -n 's/.* blob=\([0-9a-f]\{40\}\) -->.*/\1/p' <<< "$rec")
+          [ -n "$blob" ] || { echo "::error::The approval record on #$n is unreadable."; exit 1; }
+          git config remote.origin.tagOpt --no-tags
+          git fetch --no-tags --depth 1 origin "+refs/pull/$PR/head:refs/pr/head"
+          now=$(git rev-parse "refs/pr/head:$SPEC_DIR/issue-$n.md" 2>/dev/null || echo gone)
+          if [ "$now" = "$blob" ]; then echo "The spec is the one a person approved."; exit 0; fi
+          gh issue edit "$n" -R "$GITHUB_REPOSITORY" --add-label needs-human:blocked
+          echo "<!-- agent:escalation v1 --> **spec-pin failed:** \`$SPEC_DIR/issue-$n.md\` is not the spec a person approved. Revert the change, or approve the new spec by removing and re-adding \`agent:build\`." \
+            | gh issue comment "$n" -R "$GITHUB_REPOSITORY" --body-file -
+          echo "::error::The spec changed after approval."
+          exit 1

@@ -1,0 +1,28 @@
+# Reusable workflow: remove the allow:risk-2 override once its PR merges, so it can't
+# carry over to later work on the same issue.
+name: cleanup
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  clear-override:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.merged
+      && startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          n=${BRANCH#agent/issue-}
+          [[ "$n" =~ ^[0-9]+$ ]] || exit 0
+          gh issue edit "$n" -R "$GITHUB_REPOSITORY" --remove-label allow:risk-2 || true

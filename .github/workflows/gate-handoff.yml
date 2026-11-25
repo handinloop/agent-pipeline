@@ -1,0 +1,92 @@
+# Reusable workflow: owners and reminders for the human gates.
+#
+# - On a needs-human:* label: assigns the gate's owner and posts the next step.
+# - On a schedule: reminds on items waiting on a person for longer than stall-hours.
+# Labels applied with a workflow's GITHUB_TOKEN (spec-pin, protected-paths) start no
+# workflow; those jobs post their own explanation instead.
+name: gate-handoff
+
+on:
+  workflow_call:
+    inputs:
+      owner:
+        description: GitHub user to assign at each gate. Empty to use the owner of `*` in .github/CODEOWNERS.
+        type: string
+        default: ""
+      stall-hours:
+        description: 'Hours a gate may wait before a reminder.'
+        type: number
+        default: 48
+
+permissions:
+  contents: read
+
+jobs:
+  handoff:
+    if: >-
+      (github.event_name == 'issues' || github.event_name == 'pull_request')
+      && startsWith(github.event.label.name, 'needs-human:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
+          LABEL: ${{ github.event.label.name }}
+          OWNER: ${{ inputs.owner }}
+        run: |
+          set -euo pipefail
+          owner=$OWNER
+          if [ -z "$owner" ] && [ -f .github/CODEOWNERS ]; then
+            owner=$(awk '$1 == "*" { sub(/^@/, "", $2); print $2; exit }' .github/CODEOWNERS)
+          fi
+          # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+          case "$LABEL" in
+            needs-human:spec-approval) next='Read the spec on the draft pull request. Approve it by adding `agent:build` (admin or maintain role), or say here what to change.' ;;
+            needs-human:clarify) next='Answer the open questions or split the issue, then re-add `agent:scoping`.' ;;
+            needs-human:review) next='Read the QA verdict and the pull request (note its `size:large` and `risk:*` labels), then merge or request changes.' ;;
+            needs-human:blocked) next='Read the escalation, answer or fix it, remove `needs-human:blocked`, then re-add the stage label.' ;;
+            *) next='Read the last agent comment.' ;;
+          esac
+          who=""
+          if [ -n "$owner" ] && [[ "$owner" != */* ]]; then   # a user; teams can't be assigned
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUM/assignees" -f "assignees[]=$owner" > /dev/null || true
+            who="@$owner"
+          fi
+          echo "<!-- gate-handoff --> **Waiting on ${who:-a person}.** $next" \
+            | gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F body=@- > /dev/null
+
+  stalled:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          HOURS: ${{ inputs.stall-hours }}
+        run: |
+          set -euo pipefail
+          cutoff=$(date -u -d "$HOURS hours ago" +%Y-%m-%dT%H:%M:%SZ)
+          # The reminder updates the item, so each one repeats at most every stall-hours.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            | jq -rs --arg c "$cutoff" 'add // [] | .[]
+                | select(any(.labels[]; .name | startswith("needs-human:")))
+                | select(.updated_at < $c)
+                | "\(.number) \([.assignees[].login | "@" + .] | join(" "))"' \
+            | while read -r n who; do
+                echo "<!-- gate-stalled --> ${who:-Owners}: this has waited on a person for over $HOURS hours." \
+                  | gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -F body=@- > /dev/null
+              done

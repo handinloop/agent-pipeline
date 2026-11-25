@@ -1,0 +1,16 @@
+# Scoping: a person with write access labels an issue `agent:scoping`.
+name: agent-scoper
+on:
+  issues:
+    types: [labeled]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  scoper:
+    if: github.event.label.name == 'agent:scoping'
+    uses: handinloop/agent-pipeline/.github/workflows/scoper.yml@v0
+    with:
+      builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
+      router-app-client-id: ${{ vars.AGENT_ROUTER_CLIENT_ID }}
+    secrets: inherit

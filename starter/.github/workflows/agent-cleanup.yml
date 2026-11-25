@@ -1,0 +1,11 @@
+# Removes allow:risk-2 from the issue once its agent PR merges.
+name: agent-cleanup
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  issues: write
+jobs:
+  cleanup:
+    if: github.event.pull_request.merged
+    uses: handinloop/agent-pipeline/.github/workflows/cleanup.yml@v0

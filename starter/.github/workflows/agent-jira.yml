@@ -1,0 +1,18 @@
+# Optional: the Jira variant (docs/jira.md). Delete this file if you don't use Jira.
+name: agent-jira
+on:
+  repository_dispatch:
+    types: [jira-agent]
+permissions:
+  contents: read
+jobs:
+  jira:
+    uses: handinloop/agent-pipeline/.github/workflows/jira-scoper.yml@v0
+    with:
+      jira-base: ${{ vars.JIRA_BASE }}
+      approver-group: ${{ vars.JIRA_APPROVER_GROUP }}
+      spec-field: ${{ vars.JIRA_SPEC_FIELD }}
+      transition-spec-review: ${{ vars.JIRA_T_SPEC_REVIEW }}
+      transition-clarify: ${{ vars.JIRA_T_CLARIFY }}
+      transition-blocked: ${{ vars.JIRA_T_BLOCKED }}
+    secrets: inherit

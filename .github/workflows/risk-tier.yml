@@ -1,0 +1,158 @@
+# Reusable workflow: risk tier, size, and protected paths, on every pull request.
+#
+# - tier: labels the PR risk:0/1/2 and size:large. The path lists always come from the
+#   default branch, so a PR cannot relax its own rules, even by changing its base.
+# - protected-paths: make this a required check. It runs on every PR and decides inside.
+#   An agent PR (same repository, and an agent/ branch or opened by the builder App) must
+#   target the default branch, and fails if it changes a risk:2 path unless an admin or
+#   maintainer set the override. Human PRs fall to CODEOWNERS.
+name: risk-tier
+
+on:
+  workflow_call:
+    inputs:
+      builder-app-slug:
+        description: 'The builder App''s slug; its bot login is <slug>[bot].'
+        type: string
+        required: true
+      risk0-paths-file:
+        description: 'Path list for risk:0 (docs and tests), read from the default branch.'
+        type: string
+        default: .claude/risk0-paths.txt
+      risk2-paths-file:
+        description: 'Path list for risk:2 (protected), read from the default branch.'
+        type: string
+        default: .claude/risk2-paths.txt
+      size-threshold:
+        description: 'Added lines above which a PR is labelled size:large.'
+        type: number
+        default: 400
+      jira-base:
+        description: 'Jira site URL, e.g. https://acme.atlassian.net. Only for agent/jira-<KEY> branches.'
+        type: string
+        default: ""
+    secrets:
+      JIRA_USER:
+        description: 'Email of the Jira service account.'
+        required: false
+      JIRA_TOKEN:
+        description: 'API token of the Jira service account.'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  tier:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE: ${{ github.event.pull_request.base.ref }}
+      DEFAULT: ${{ github.event.repository.default_branch }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      ADDS: ${{ github.event.pull_request.additions }}
+      R0: ${{ inputs.risk0-paths-file }}
+      R2: ${{ inputs.risk2-paths-file }}
+      SIZE: ${{ inputs.size-threshold }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git show "origin/$DEFAULT:$R2" > "$RUNNER_TEMP/risk2.txt"
+          git show "origin/$DEFAULT:$R0" > "$RUNNER_TEMP/risk0.txt"
+          git diff --no-renames --name-only "origin/$BASE...HEAD" > "$RUNNER_TEMP/changed.txt"
+          if grep -Eqf "$RUNNER_TEMP/risk2.txt" "$RUNNER_TEMP/changed.txt"; then tier=2
+          elif grep -Evqf "$RUNNER_TEMP/risk0.txt" "$RUNNER_TEMP/changed.txt"; then tier=1
+          else tier=0; fi
+          echo "risk:$tier, $ADDS added lines" >> "$GITHUB_STEP_SUMMARY"
+          # A fork's PR gets a read-only token: report, don't label.
+          [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] || exit 0
+          for t in 0 1 2; do
+            if [ "$t" != "$tier" ]; then gh pr edit "$PR" -R "$GITHUB_REPOSITORY" --remove-label "risk:$t" >/dev/null 2>&1 || true; fi
+          done
+          gh pr edit "$PR" -R "$GITHUB_REPOSITORY" --add-label "risk:$tier"
+          if [ "$ADDS" -gt "$SIZE" ]; then gh pr edit "$PR" -R "$GITHUB_REPOSITORY" --add-label size:large
+          else gh pr edit "$PR" -R "$GITHUB_REPOSITORY" --remove-label size:large >/dev/null 2>&1 || true; fi
+
+  protected-paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BOT: ${{ inputs.builder-app-slug }}[bot]
+          R2: ${{ inputs.risk2-paths-file }}
+          JIRA_BASE: ${{ inputs.jira-base }}
+          JIRA_USER: ${{ secrets.JIRA_USER }}
+          JIRA_TOKEN: ${{ secrets.JIRA_TOKEN }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          fail() {
+            if [[ "$BRANCH" =~ ^agent/issue-([0-9]+)$ ]]; then
+              gh issue edit "${BASH_REMATCH[1]}" -R "$R" --add-label needs-human:blocked || true
+            fi
+            printf '%s\n' "$1" | gh pr comment "$PR" -R "$R" --body-file - || true
+            echo "::error::$1"; exit 1; }
+          # Is this an agent PR? Same repository, and an agent/ branch or opened by the builder App.
+          agent=0
+          if [ "$HEAD_REPO" = "$R" ]; then
+            case "$BRANCH" in agent/*) agent=1 ;; esac
+            if [ "$AUTHOR" = "$BOT" ]; then agent=1; fi
+          fi
+          git show "origin/$DEFAULT:$R2" > "$RUNNER_TEMP/risk2.txt"
+          hits=$(git diff --no-renames --name-only "origin/$BASE...HEAD" | grep -Ef "$RUNNER_TEMP/risk2.txt" || true)
+          [ "$agent" = 1 ] || exit 0          # human PRs: CODEOWNERS governs risk:2 paths
+          [ "$BASE" = "$DEFAULT" ] || fail "Agent pull requests must target $DEFAULT, not $BASE."
+          [ -n "$hits" ] || exit 0
+          role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          # Where does the human-set override live, and who set it? Unknown branch shapes fail closed.
+          allowed=0
+          case "$BRANCH" in
+            agent/issue-*)
+              n=${BRANCH#agent/issue-}
+              if [[ "$n" =~ ^[0-9]+$ ]]; then
+                labels=$(gh issue view "$n" -R "$R" --json labels --jq '.labels[].name')
+                if grep -qx 'allow:risk-2' <<< "$labels"; then
+                  who=$(gh api --paginate "repos/$R/issues/$n/events?per_page=100" \
+                    | jq -rs 'add // [] | map(select(.event == "labeled" and .label.name == "allow:risk-2")) | last | .actor.login // ""')
+                  case "$(role "$who")" in admin|maintain) allowed=1 ;; esac
+                fi
+              fi ;;
+            agent/jira-*)
+              key=${BRANCH#agent/jira-}
+              if [[ "$key" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] && [ -n "$JIRA_BASE" ] \
+                && curl -sf -u "$JIRA_USER:$JIRA_TOKEN" "$JIRA_BASE/rest/api/3/issue/$key?fields=labels" \
+                   | jq -e '.fields.labels | index("allow-risk-2")' > /dev/null; then
+                allowed=1
+              fi ;;
+          esac
+          [ "$allowed" = 0 ] || exit 0
+          # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+          fail "$(printf 'Protected paths changed without the risk-2 override (`allow:risk-2` on the issue, added by an admin or maintainer; or `allow-risk-2` on a Jira issue). After adding it, re-run this check.\n```\n%s\n```' "$hits")"

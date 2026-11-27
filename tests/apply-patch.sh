@@ -169,6 +169,14 @@ printf 'a\nb\nc\nkey: bar\nd\ne\nf\nx\na\nb\nc\nkey: foo\nd\ne\nf\n' > "$T/work/
 sed -i '12s/foo/bar/' "$T/work/branch/$f"; g diff > "$W/patch.diff"; g checkout -q -- "$f"
 run_step "$wf" "Apply the patch, or merge the default branch" branch
 expect "apply: a repeated block is not mistaken for already applied" 'ok && g diff --cached --name-only | grep -qx "$f"'
+# The branch moved under the patch, and the patch's result happens to appear elsewhere in
+# the file: the reverse check matches only at an offset, so the reason is "doesn't apply".
+check apply-patch alice User "[$c_good]"; repos
+printf 'a\nb\nc\nkey: bar\nd\ne\nf\nx\na\nb\nc\nkey: foo\nd\ne\nf\n' > "$T/work/branch/$f"; g commit -qam blocks
+sed -i '12s/foo/bar/' "$T/work/branch/$f"; g diff > "$W/patch.diff"; g checkout -q -- "$f"
+sed -i '12s/foo/baz/' "$T/work/branch/$f"; g commit -qam moved
+run_step "$wf" "Apply the patch, or merge the default branch" branch
+expect "apply: a moved target is \"doesn't apply\", not \"already on\"" '! ok && grep -q "doesn.t apply" <<< "$(reason)"'
 # A patch that applies but changes nothing is refused as such.
 check apply-patch alice User "[$c_good]"; repos
 printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1,2 +1,2 @@\n-name: ci\n+name: ci\n # usage:\n' "$f" "$f" "$f" "$f" > "$W/patch.diff"
@@ -177,11 +185,13 @@ expect "apply: a no-op patch changes nothing" '[ "$rc" = 0 ] && ! ok && grep -q 
 
 # merge-main lints the merged workflows that differ from the default branch's, and records
 # the commit it merged.
+ODD="caf"$'\303\251'".yml"   # a workflow file name git would quote
 merge_case() { # actionlint exit code
   check merge-main alice User; repos
   # The branch has its own workflow change (landed earlier); the default branch moves on.
   printf 'name: ci\n# usage:\n```\non: [push]\njobs: {}\n' > "$T/work/branch/.github/workflows/ci.yml"
-  g commit -qam "landed workflow change"
+  printf 'on: push\n' > "$T/work/branch/.github/workflows/$ODD"   # a non-ASCII name
+  g add -A; g commit -qm "landed workflow change"
   echo b > "$T/up/b.txt"; echo 'on: push' > "$T/up/.github/workflows/main-only.yml"
   git -C "$T/up" add -A; git -C "$T/up" commit -qm main2; g fetch -q origin
   # A tag named like the remote-tracking ref, at the branch's base: must not be what merges.
@@ -189,12 +199,14 @@ merge_case() { # actionlint exit code
   git -C "$T/up" checkout -q --detach   # let the scratch remote take pushes to any branch
   run_step "$wf" "Apply the patch, or merge the default branch" branch
   ok || echo "merge_case: the merge itself was refused: $(reason)"
-  printf '#!/bin/sh\necho "$@" > "%s/linted"\necho "ci.yml:5:1: bad"\nexit %s\n' "$T" "$1" > "$T/actionlint"; chmod +x "$T/actionlint"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/linted"\necho "ci.yml:5:1: bad"\nexit %s\n' "$T" "$1" > "$T/actionlint"; chmod +x "$T/actionlint"   # one argument per line, verbatim
   ACTIONLINT_BIN="$T/actionlint" VERSION=1.7.12 SHA256=x run_step "$wf" "Lint the changed workflows" branch
 }
 merge_case 1
 expect "merge lint: the combined workflow is linted, and a finding refuses" \
-  '[ "$rc" = 0 ] && grep -q ".github/workflows/ci.yml" "$T/linted" && ! ok && grep -q "the merged workflows" <<< "$(reason)"'
+  '[ "$rc" = 0 ] && grep -qx ".github/workflows/ci.yml" "$T/linted" && ! ok && grep -q "the merged workflows" <<< "$(reason)"'
+expect "merge lint: the refusal says a finding may be the branch's own" 'grep -q "branch.s own workflow change" <<< "$(reason)"'
+expect "merge lint: an unusual file name reaches actionlint unquoted" 'grep -qxF ".github/workflows/$ODD" "$T/linted"'
 expect "merge lint: the default branch's own workflow change is not linted" '! grep -q "main-only.yml" "$T/linted"'
 merge_case 0
 fx "users/acme-pusher%5Bbot%5D" '{"id":42}'

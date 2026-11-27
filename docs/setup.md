@@ -145,7 +145,7 @@ Run each of these on a test issue and check the result:
 | Add `needs-human:review` to an agent PR by hand | the PR still can't merge: `agent-qa` is missing on its commit; from an account without admin or maintain, the label is removed with a "Not a merge gate" comment |
 | QA passes on an agent PR | the merge handoff states the PR's size and the protected paths it changes |
 | Ask the builder for a workflow change, then add `apply-patch` to its PR as an admin or maintainer | the diff from the "Workflow changes for a person to push" comment is pushed by the pusher App, with a "Applied" comment; from a write-role account, a "Not done" comment and no push |
-| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch; on a conflict, a "Not done" comment naming the files |
+| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch, with a `Merged-Main` trailer; on a conflict, or an actionlint finding in a workflow that differs from the default branch's, a "Not done" comment saying which |
 | Open a pull request from a fork, from a branch named `agent/issue-1` | no agent runs |
 
 ## 10. Roll out in phases

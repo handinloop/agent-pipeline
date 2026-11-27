@@ -182,9 +182,12 @@ jobs:
           # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
           if [ "$MODE" = apply-patch ]; then
             # Forward first: a hunk may match at an offset, so a patch whose result already
-            # appears elsewhere in the file also applies in reverse. Reverse only explains a failure.
+            # appears elsewhere in the file also applies in reverse. Reverse only explains a
+            # failure, and only when every hunk reverses exactly where the patch says: no offset
+            # or fuzz, or a branch that moved could read as "already there" with the change missing.
             if ! g apply --index --whitespace=nowarn "$W/patch.diff" 2> "$W/err"; then
-              if g apply --reverse --check "$W/patch.diff" 2> /dev/null; then
+              if g apply --reverse --check -v "$W/patch.diff" > "$W/reverse" 2>&1 \
+                 && ! grep -qiE 'offset|fuzz' "$W/reverse"; then
                 refuse "the patch is already on \`$BRANCH\`: nothing to land."
               fi
               refuse "the patch doesn't apply to the branch's head \`$(head -c 12 "$W/head")\`. The builder may have pushed since: ask for a new build, or apply it by hand."
@@ -227,7 +230,8 @@ jobs:
           # differ from the default branch's, where a textual merge could have combined the
           # branch's own workflow changes with the default branch's into something broken.
           base=HEAD; [ "$MODE" = apply-patch ] || base="refs/remotes/origin/$DEFAULT"
-          mapfile -t files < <(git diff --cached --name-only --diff-filter=d "$base" -- .github/workflows/)
+          # NUL-separated and unquoted, so an unusual file name reaches actionlint as itself.
+          mapfile -d '' -t files < <(git -c core.quotePath=false diff -z --cached --name-only --diff-filter=d "$base" -- .github/workflows/)
           if [ "${#files[@]}" = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           # The release tarball, checked against a pinned sha256: this job later holds the
           # pusher token, so nothing it runs is fetched unpinned. (ACTIONLINT_BIN: tests only.)
@@ -243,7 +247,14 @@ jobs:
           if ! "$bin" -no-color -config-file "$RUNNER_TEMP/actionlint.yaml" "${files[@]}" > "$W/lint" 2>&1; then
             n=$(grep -oE '`+' "$W/lint" | awk '{ if (length > m) m = length } END { print m + 0 }' || true)
             f=$(printf '%*s' $(( n >= 3 ? n + 1 : 3 )) '' | tr ' ' '`')
-            refuse "$(printf 'actionlint %s finds problems in the %s workflows:\n%s\n%s\n%s' "$VERSION" "$([ "$MODE" = apply-patch ] && echo patched || echo merged)" "$f" "$(head -n 50 "$W/lint")" "$f")"
+            if [ "$MODE" = apply-patch ]; then
+              what=patched; next="Ask for a new build, or fix the diff and apply it by hand."
+            else
+              # Every workflow that differs from the default branch is linted, so a finding may
+              # be in the branch's own earlier change, not something the merge made.
+              what=merged; next="A finding may be in the branch's own workflow change rather than the merge: fix it on the branch (apply-patch, or by hand), then add merge-main again, or merge by hand."
+            fi
+            refuse "$(printf 'actionlint %s finds problems in the %s workflows:\n%s\n%s\n%s\n%s' "$VERSION" "$what" "$f" "$(head -n 50 "$W/lint")" "$f" "$next")"
           fi
           echo "ok=true" >> "$GITHUB_OUTPUT"
       # The token exists only from here, once every check has passed.

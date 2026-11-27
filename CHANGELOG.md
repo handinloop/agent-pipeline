@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **`protected-paths` catches the builder App's pushes to a person's branch** (#6). The
+  App's token can write to any branch, so a PR from a person's branch that it pushed to
+  was judged as the person's. For a same-repository PR that changes a protected path, the
+  check now reads the repository's activity log; if the builder App ever pushed to the
+  branch, the PR needs `allow:risk-2` (on the PR, by an admin or maintainer). It fails
+  closed while the log doesn't yet show the push that made the head. PRs that change no
+  protected path don't read the log.
+- **The CI fixer's budget can't be skipped** (#7). It counted `fix(ci):` commit subjects,
+  which the agent writes. Each attempt is now the router App labelling the issue
+  `agent:ci-fix`, counted since the last admin or maintainer's `Agent-Fix-Reset`: the
+  builder App has no Issues permission, and label events can't be edited or deleted.
+
+**Upgrading callers:** run `scripts/create-labels.sh` again for the new `agent:ci-fix`
+label; without it the CI fixer stops (red) before an attempt. No caller changes.
+
+## 0.3.0
+
 - **The scoper's agent holds no write token and no shell** (#4). It reads the issue, whose
   comments anyone may write, so it now gets a read-only `GITHUB_TOKEN`, no Bash, and one
   output file, `.agent-out/spec.md`. The publish job, which runs no agent code, commits the

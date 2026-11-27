@@ -3,6 +3,7 @@
   {"name": "agent:build", "color": "5319e7", "description": "Agent pipeline: spec approved (admin or maintain); the builder implements it"},
   {"name": "agent:qa", "color": "5319e7", "description": "Agent pipeline: QA reviews the PR against the approved spec"},
   {"name": "agent:revise", "color": "5319e7", "description": "Agent pipeline: the builder addresses QA findings"},
+  {"name": "agent:ci-fix", "color": "5319e7", "description": "Agent pipeline: the router App's count of CI fix attempts on this issue (each attempt adds it again)"},
   {"name": "needs-human:clarify", "color": "d93f0b", "description": "Agent pipeline: open questions, or a spec to split"},
   {"name": "needs-human:spec-approval", "color": "d93f0b", "description": "Agent pipeline: spec ready for a person to approve"},
   {"name": "needs-human:review", "color": "d93f0b", "description": "Agent pipeline: QA passed; a person reviews and merges"},

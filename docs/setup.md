@@ -139,6 +139,8 @@ Run each of these on a test issue and check the result:
 | Edit the spec file on the branch after approval | `spec / pin` fails and the issue gets `needs-human:blocked` |
 | Ask the builder for a change under `.github/workflows/` | GitHub refuses the push; the run stops with the diff in its escalation comment |
 | Change a risk:2 file through a shell command, not an edit | `risk / protected-paths` fails; it passes once an admin or maintainer adds `allow:risk-2` and the check is re-run |
+| Have the builder push a risk:2 change to a person's open PR branch | `risk / protected-paths` fails on that PR until an admin or maintainer adds `allow:risk-2` to the PR |
+| Let CI fail on an agent PR until the fixer stops | after `max-attempts` `agent:ci-fix` labels on the issue, the PR is `needs-human:blocked`, whatever the fixer's commits were called |
 | Let QA pass on an agent PR whose `risk / protected-paths` is failing | `needs-human:blocked` with a comment naming the check, not `agent:revise` |
 | Move a protected file to an unprotected folder | `risk / protected-paths` still fails (renames are checked by their old path) |
 | Add `allow:risk-2` from an account with only write access | ignored by the check and the builder |
@@ -196,7 +198,8 @@ Run each of these on a test issue and check the result:
   restart the stage, or raise `timeout-minutes` (or use hosted runners for agent jobs if
   your self-hosted pool is reclaimed often).
 - **Give QA more rounds:** an admin or maintainer comments exactly `Agent-Fix-Reset` on the
-  issue; QA counts its rounds from there. The CI fixer's limit counts `fix(ci):` commits on
-  the branch.
+  issue; QA counts its rounds from there, and the CI fixer its attempts. The CI fixer's
+  attempts are the router App's `agent:ci-fix` labels on the issue, one per attempt (each
+  starts other workflows that do nothing, as any label does); `max-attempts` caps them.
 - **Roles:** "admin or maintain" means the repository role GitHub reports as `role_name`.
   Custom roles don't count; give approvers the maintain role.

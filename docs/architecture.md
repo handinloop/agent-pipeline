@@ -77,7 +77,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | The builder edits the spec it was approved against | `spec-pin` (required check) |
 | The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |
 | The builder changes CI or workflows | the builder App has no Workflows permission; GitHub refuses the push |
-| An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it |
+| An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it. A person's PR that the builder App pushed to (by the activity log, failing closed until the log shows the head's push) is judged the same way, with the override on the PR |
 | An agent skips QA by adding `needs-human:review` itself | the required `agent-qa` commit status, set only by the QA publish job on the exact commit QA reviewed; gate-handoff removes the label unless the router App or an admin or maintainer added it, so the merge handoff never reads as QA's pass |
 | A workflow change lands that a person didn't read | `apply-patch` takes only the latest unedited `github-actions[bot]` workflow-changes comment made before the label, from an admin or maintainer; paths under `.github/workflows/` only, no binary, symlink, submodule, rename or copy; the fence is longer than any backtick run in the diff, and is read the way GitHub renders it; a diff holding a carriage return, control character, or bidi or zero-width character is refused; the label's last addition must be the sender's, and a newer diff posted after it refuses the run; the commit carries the patch's sha256 |
 | The branch runs code in the job that holds the pusher key | the apply-patch caller runs on `pull_request_target` (the default branch's copy); the branch is checked out as data with hooks off, linted with a blank actionlint config; the token is minted after every check and given to the push step only; no force push |
@@ -85,15 +85,18 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | Someone edits a `github-actions[bot]` record (people with write access can edit others' comments) | records count only if never edited; QA rounds are counted from label events, which can't be edited |
 | A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
 | A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
-| Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection |
+| Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection. Both limits count records the agent can't touch: QA rounds are the router App's `agent:qa` label events on the PR, CI-fix attempts its `agent:ci-fix` label events on the issue (the builder App has no Issues permission) |
 | Secrets leak through agent output | agents may not read env or `/proc`; the Jira publish job scans for secret patterns; transcripts are scrubbed |
 
 ## What is left over
 
 - **The builder job holds the builder App token while it runs code**, so a hijacked
-  builder could push to `agent/*` branches or edit PRs, though not issues, labels or
-  workflows. For repositories with high-risk code, split further: a read-only agent job
-  uploads a patch, and a trusted job pushes it.
+  builder could push to any branch the token reaches (not only `agent/*`; nothing in
+  GitHub limits an App to a branch prefix) or edit PRs, though not issues, issue labels
+  or workflows. A push to a person's open PR is caught: `protected-paths` treats a PR the
+  builder pushed to as an agent's, by the repository's activity log. A push to a branch
+  with no PR is not, until one is opened. For repositories with high-risk code, split
+  further: a read-only agent job uploads a patch, and a trusted job pushes it.
 - **Pull-request workflows run the PR's own copy.** The builder can't change workflow
   files, but a person's PR could weaken a caller. CODEOWNERS on `.github/` is the
   backstop; an organisation ruleset's required workflows give a hard guarantee.

@@ -42,8 +42,8 @@ Details, the threat model and what is left over: [docs/architecture.md](docs/arc
 | `scoper.yml` | `agent:scoping` on an issue | the agent (read-only, no shell) drafts the spec; the publish job commits it as `docs/specs/issue-<n>.md` on `agent/issue-<n>` with a draft PR, then routes it |
 | `builder.yml` | `agent:build` (admin/maintain), or `agent:revise` from the router App | records the approval, builds tests-first, hands to QA or stops |
 | `qa.yml` | `agent:qa` on the PR | reviews from the default branch against the approved spec; posts the verdict, sets the required `agent-qa` status, and routes: a pass while `protected-paths` or `spec / pin` fails goes to a person, not back to the builder |
-| `ci-fixer.yml` | CI failing on an `agent/issue-*` branch | one fix per run, at most 3, then a person |
-| `risk-tier.yml` | every PR | `risk:0/1/2` and `size:large` labels; the required `protected-paths` check |
+| `ci-fixer.yml` | CI failing on an `agent/issue-*` branch | one fix per run, at most 3 (counted from the router App's labels, not the agent's commits), then a person |
+| `risk-tier.yml` | every PR | `risk:0/1/2` and `size:large` labels; the required `protected-paths` check, for agent PRs and any PR the builder App pushed to |
 | `spec-pin.yml` | every PR | required check: the spec can't change after approval |
 | `gate-handoff.yml` | `needs-human:*` labels, and a schedule | assigns the gate's owner, posts the next step (with the PR's size and protected paths at the merge gate), reminds on stalled items after 48 h |
 | `cleanup.yml` | an agent PR merging | removes the `allow:risk-2` override |

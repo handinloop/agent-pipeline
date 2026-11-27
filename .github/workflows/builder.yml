@@ -385,6 +385,7 @@ jobs:
             # GitHub refuses a comment over 65,536 characters; a run that dies here would leave
             # its stage label behind. Point at the artifact instead.
             if [ "$(wc -m < "$RUNNER_TEMP/changes.md")" -gt 60000 ]; then
+              # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
               { echo '**Workflow changes for a person to push:** the diff is too long for a comment. It is `workflow-changes.diff` in this run'"'"'s `agent-out-builder-*` artifact; apply it by hand.'
                 echo "Run: $run_url"; } > "$RUNNER_TEMP/changes.md"
             fi

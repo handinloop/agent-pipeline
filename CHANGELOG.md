@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The starter callers pin `@v0.2.0`: there is no moving `@v0` tag. Pin a release tag
+  (or its commit SHA) and read this file before moving to a newer one.
+
+## 0.2.0
+
 Lessons from running the pipeline on real issues: fewer hand steps around workflow
 files, a merge gate that says what it is approving, and stops that say why.
 

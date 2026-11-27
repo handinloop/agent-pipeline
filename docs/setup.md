@@ -175,8 +175,10 @@ Run each of these on a test issue and check the result:
   push as yourself. If a diff's fence looks cut short where it renders, a line of the diff
   closed it: ask for a new build rather than landing a partial patch.
 - **The builder can't merge the default branch** (GitHub refuses its push because the
-  default branch changed a workflow): add `merge-main` to the PR. It merges and pushes, or
-  names the conflicted files, which you then merge by hand. Then restart the stage.
+  default branch changed a workflow): add `merge-main` to the PR. It merges, lints the
+  merged workflows that differ from the default branch's, and pushes a commit with a
+  `Merged-Main` trailer; or it names the conflicted files, which you then merge by hand.
+  Then restart the stage.
 - **A stalled item:** the scheduled gate-handoff run reminds on items waiting on a person,
   on a stage label still there after `stall-hours` (its run likely died: a lost runner or
   a cancelled run), and on an agent PR that neither it nor its issue carries a pipeline

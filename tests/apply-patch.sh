@@ -154,6 +154,37 @@ echo moved > "$T/up/c.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm mov
 PUSH_TOKEN=secret SLUG=acme-pusher SENDER_ID=7 run_step "$wf" "Commit and push" branch
 expect "push: a branch that moved is refused, not forced" '[ "$rc" = 0 ] && [ ! -s "$W/landed" ] && grep -q "refused the push" <<< "$(reason)" && git -C "$T/up" log -1 --format=%s agent/issue-5 | grep -qx moved'
 
+# A patch already on the branch is refused as such, not as "doesn't apply".
+check apply-patch alice User "[$c_good]"; repos
+g() { git -C "$T/work/branch" "$@"; }
+g apply --index "$W/patch.diff"; g commit -qm landed
+run_step "$wf" "Apply the patch, or merge the default branch" branch
+expect "apply: already on the branch" '[ "$rc" = 0 ] && ! ok && grep -q "already on" <<< "$(reason)"'
+
+# merge-main lints the merged workflows that differ from the default branch's, and records
+# the commit it merged.
+merge_case() { # actionlint exit code
+  check merge-main alice User; repos
+  # The branch has its own workflow change (landed earlier); the default branch moves on.
+  printf 'name: ci\n# usage:\n```\non: [push]\njobs: {}\n' > "$T/work/branch/.github/workflows/ci.yml"
+  g commit -qam "landed workflow change"
+  echo b > "$T/up/b.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2; g fetch -q origin
+  git -C "$T/up" checkout -q --detach   # let the scratch remote take pushes to any branch
+  run_step "$wf" "Apply the patch, or merge the default branch" branch
+  ok || echo "merge_case: the merge itself was refused: $(reason)"
+  printf '#!/bin/sh\necho "$@" > "%s/linted"\necho "ci.yml:5:1: bad"\nexit %s\n' "$T" "$1" > "$T/actionlint"; chmod +x "$T/actionlint"
+  ACTIONLINT_BIN="$T/actionlint" VERSION=1.7.12 SHA256=x run_step "$wf" "Lint the changed workflows" branch
+}
+merge_case 1
+expect "merge lint: the combined workflow is linted, and a finding refuses" \
+  '[ "$rc" = 0 ] && grep -q ".github/workflows/ci.yml" "$T/linted" && ! ok && grep -q "the merged workflows" <<< "$(reason)"'
+merge_case 0
+fx "users/acme-pusher%5Bbot%5D" '{"id":42}'
+PUSH_TOKEN=secret SLUG=acme-pusher SENDER_ID=7 run_step "$wf" "Commit and push" branch
+expect "merge push: two parents and a Merged-Main trailer" \
+  '[ -s "$W/landed" ] && [ "$(git -C "$T/up" rev-list --parents -n1 agent/issue-5 | wc -w)" = 3 ] \
+   && git -C "$T/up" log -1 --format=%B agent/issue-5 | grep -qx "Merged-Main: $(git -C "$T/up" rev-parse main)"'
+
 # The report: always a comment and the label removed; red only when nothing explains it.
 report() { : > "$CALLS"; run_step "$wf" "Report"; }
 check apply-patch bob User "[$c_good]"; report

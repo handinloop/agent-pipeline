@@ -1,0 +1,263 @@
+# Reusable workflow: two labels an admin or maintainer adds to an agent's PR, for the
+# pushes the builder App can't make (it has no Workflows permission):
+#
+# - `apply-patch` lands the builder's proposed workflow change: the diff in the latest
+#   `<!-- agent:workflow-changes v1 -->` comment that the builder's publish job posted on
+#   the PR (as github-actions[bot], never edited) before the label went on. Every path
+#   must be under .github/workflows/; no binary, symlink, submodule, rename or copy.
+# - `merge-main` merges the default branch into the PR's branch, for when the builder's
+#   own merge is refused because the default branch brings in a workflow change. It never
+#   resolves a conflict: it names the conflicted paths and stops.
+#
+# Reading the diff and deciding to land it stays the person's. This does the checkout,
+# apply or merge, lint and push. Neither label re-adds a stage label, removes
+# needs-human:blocked, adds allow:risk-2 or touches another branch: the person restarts
+# the stage. A refusal is a comment and a green run; only something unexpected is red.
+#
+# Call it on pull_request_target, so the caller is the default branch's copy whatever
+# the PR's branch holds. Nothing from the branch runs: it is checked out as data, with
+# hooks off. The push uses a dedicated "pusher" App (Contents and Workflows write) whose
+# key lives only in a GitHub environment limited to the default branch; its token is
+# minted after every check has passed and given to the push step only.
+name: apply-patch
+
+on:
+  workflow_call:
+    inputs:
+      pusher-app-client-id:
+        description: 'Client ID of the pusher GitHub App (Contents and Workflows write; nothing else). Empty refuses every request with a setup note.'
+        type: string
+        default: ""
+      environment:
+        description: 'GitHub environment that holds AGENT_PUSHER_PRIVATE_KEY. Limit its deployment branches to the default branch.'
+        type: string
+        default: agent-push
+      actionlint-version:
+        description: 'actionlint version to check a patch''s workflow files with before pushing. Empty to skip.'
+        type: string
+        default: "1.7.12"
+    secrets:
+      AGENT_PUSHER_PRIVATE_KEY:
+        description: 'Private key of the pusher GitHub App, as a secret of the environment above.'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    if: >-
+      github.event_name == 'pull_request_target'
+      && (github.event.label.name == 'apply-patch' || github.event.label.name == 'merge-main')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: agent-apply-patch-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read        # fetch the branch; the push is the pusher App's
+      issues: write         # the comment, and the label removed
+      pull-requests: write
+    env:
+      MODE: ${{ github.event.label.name }}
+      PR: ${{ github.event.pull_request.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      DEFAULT: ${{ github.event.repository.default_branch }}
+      W: ${{ runner.temp }}/apply-patch
+    steps:
+      - name: Check who, where and what
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SENDER: ${{ github.event.sender.login }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          STATE: ${{ github.event.pull_request.state }}
+          CLIENT_ID: ${{ inputs.pusher-app-client-id }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          HAS_KEY: ${{ secrets.AGENT_PUSHER_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"; mkdir -p "$W"
+          refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
+          role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+          {
+            [ "$SENDER_TYPE" = User ] || refuse "\`$MODE\` was added by @$SENDER, not a person."
+            r=$(role "$SENDER")
+            case "$r" in admin|maintain) ;; *) refuse "\`$MODE\` was added by @$SENDER (role: $r). Only the admin or maintain role $([ "$MODE" = merge-main ] && echo 'merges the default branch' || echo 'lands a patch') here." ;; esac
+            [[ "$BRANCH" =~ ^agent/issue-[0-9]+$ ]] || refuse "this works on agent/issue-<n> branches only, not \`$BRANCH\`."
+            [ "$BASE" = "$DEFAULT" ] || refuse "the pull request targets \`$BASE\`, not \`$DEFAULT\`."
+            [ "$STATE" = open ] || refuse "the pull request is not open."
+            gh api "repos/$R/issues/$PR/labels" --jq '.[].name' | grep -qx "$MODE" || refuse "\`$MODE\` was removed before this ran."
+            if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != true ]; then
+              refuse "the pusher App isn't set up: the \`pusher-app-client-id\` input, and \`AGENT_PUSHER_PRIVATE_KEY\` in the \`$ENVIRONMENT\` environment (docs/setup.md)."
+            fi
+          }
+          if [ "$MODE" = apply-patch ]; then
+            # The diff the person read: the latest unedited workflow-changes comment by
+            # github-actions[bot] (only the builder's publish job writes that marker) made
+            # before the label went on, so a later one can't slip in under their decision.
+            t=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" | jq -rs --arg m "$MODE" \
+              'add // [] | map(select(.event == "labeled" and .label.name == $m)) | last | .created_at // ""')
+            [ -n "$t" ] || refuse "couldn't tell when \`$MODE\` was added."
+            gh api --paginate "repos/$R/issues/$PR/comments?per_page=100" | jq -s --arg t "$t" \
+              'add // [] | map(select(.user.login == "github-actions[bot]" and .created_at == .updated_at and .created_at <= $t
+                and (.body | startswith("<!-- agent:workflow-changes v1 -->")))) | last | .body // empty' -r > "$W/comment.md"
+            [ -s "$W/comment.md" ] || refuse "no workflow-changes comment from the builder on this pull request before the label."
+            # The first fenced `diff` block, read as CommonMark (and so GitHub) reads it: a fence
+            # may be indented up to three spaces, and closes on a fence at least as long as its
+            # opener. A diff whose context line closed its fence early is then cut short, as
+            # the person saw it rendered, and git refuses it as corrupt.
+            /usr/bin/python3 -I -c '
+          import re, sys
+          lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+          out, fence = None, None
+          for line in lines:
+              if fence is None:
+                  m = re.fullmatch(r" {0,3}(`{3,})diff[ \t]*", line)
+                  if m:
+                      fence, out = len(m.group(1)), []
+              elif re.fullmatch(r" {0,3}`{%d,}[ \t]*" % fence, line):
+                  break
+              else:
+                  out.append(line)
+          else:
+              sys.exit(1)
+          open(sys.argv[2], "w", encoding="utf-8").write("\n".join(out) + "\n")
+          ' "$W/comment.md" "$W/patch.diff" || refuse "the workflow-changes comment holds no complete \`diff\` block."
+            git apply --numstat "$W/patch.diff" > "$W/numstat" 2> "$W/err" || refuse "git can't read the patch: $(head -c 300 "$W/err")"
+            git apply --summary "$W/patch.diff" > "$W/summary"
+            [ -s "$W/numstat" ] || refuse "the patch changes no file."
+            ! grep -q $'^-\t-\t' "$W/numstat" || refuse "the patch changes a binary file."
+            ! grep -q ' => ' "$W/numstat" || refuse "the patch renames or copies a file."
+            ! grep -qE 'mode 1(2|6)0000|^ *(rename|copy) ' "$W/summary" || refuse "the patch adds a symlink or submodule, or renames or copies a file."
+            bad=$(cut -f3 "$W/numstat" | grep -v '^\.github/workflows/[^/]*\.ya\?ml$' | head -n 5 || true)
+            [ -z "$bad" ] || refuse "the patch changes files outside \`.github/workflows/\`, which the builder can push itself: $(tr '\n' ' ' <<< "$bad")"
+            sha256sum "$W/patch.diff" | cut -d' ' -f1 > "$W/sha"
+          fi
+          { echo "ok=true"; echo "branch=$BRANCH"; } >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.ok == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ steps.check.outputs.branch }}   # checked against ^agent/issue-[0-9]+$
+          path: branch
+          persist-credentials: false
+          fetch-depth: 0        # every branch's history: the default branch for merge-main
+      - name: Apply the patch, or merge the default branch
+        id: apply
+        if: steps.check.outputs.ok == 'true'
+        working-directory: branch
+        run: |
+          set -euo pipefail
+          refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
+          g() { git -c core.hooksPath=/dev/null -c merge.renormalize=false -c user.name=apply-patch -c user.email=apply-patch@localhost "$@"; }
+          git rev-parse HEAD > "$W/head"
+          # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+          if [ "$MODE" = apply-patch ]; then
+            g apply --index --whitespace=nowarn "$W/patch.diff" 2> "$W/err" \
+              || refuse "the patch doesn't apply to the branch's head \`$(head -c 12 "$W/head")\`. The builder may have pushed since: ask for a new build, or apply it by hand."
+            bad=$(git diff --cached --name-only | grep -v '^\.github/workflows/' || true)
+            [ -z "$bad" ] || refuse "applying the patch staged files outside \`.github/workflows/\`."
+          else
+            if git merge-base --is-ancestor "origin/$DEFAULT" HEAD; then
+              refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
+            fi
+            if ! g merge --no-ff --no-commit "origin/$DEFAULT" > "$W/err" 2>&1; then
+              conflicts=$(git diff --name-only --diff-filter=U | head -n 20 | jq -Rrs '
+                def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t;
+                split("\n") | map(select(. != "") | code) | join(", ")')
+              g merge --abort || true
+              refuse "merging \`$DEFAULT\` conflicts in ${conflicts:-files it could not list}. This never resolves a conflict: merge it by hand and push."
+            fi
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Lint the changed workflows
+        id: lint
+        if: steps.apply.outputs.ok == 'true'
+        working-directory: branch
+        env:
+          VERSION: ${{ inputs.actionlint-version }}
+        run: |
+          set -euo pipefail
+          refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
+          # merge-main brings in the default branch's own workflows, which are the default branch's to lint.
+          if [ "$MODE" != apply-patch ] || [ -z "$VERSION" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          mapfile -t files < <(git diff --cached --name-only --diff-filter=d -- .github/workflows/)
+          if [ "${#files[@]}" = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          (cd "$RUNNER_TEMP" && bash <(curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/v$VERSION/scripts/download-actionlint.bash") "$VERSION" > /dev/null)
+          : > "$RUNNER_TEMP/actionlint.yaml"   # not the branch's config: it could silence a check
+          if ! "$RUNNER_TEMP/actionlint" -no-color -config-file "$RUNNER_TEMP/actionlint.yaml" "${files[@]}" > "$W/lint" 2>&1; then
+            n=$(grep -oE '`+' "$W/lint" | awk '{ if (length > m) m = length } END { print m + 0 }')
+            f=$(printf '%*s' $(( n >= 3 ? n + 1 : 3 )) '' | tr ' ' '`')
+            refuse "$(printf 'actionlint %s finds problems in the patched workflows:\n%s\n%s\n%s' "$VERSION" "$f" "$(head -n 50 "$W/lint")" "$f")"
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      # The token exists only from here, once every check has passed.
+      - id: token
+        if: steps.lint.outputs.ok == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.pusher-app-client-id }}
+          private-key: ${{ secrets.AGENT_PUSHER_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+      - name: Commit and push
+        if: steps.lint.outputs.ok == 'true'
+        working-directory: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ steps.token.outputs.token }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+          SENDER: ${{ github.event.sender.login }}
+          SENDER_ID: ${{ github.event.sender.id }}
+        run: |
+          set -euo pipefail
+          refuse() { printf '%s\n' "$1" > "$W/reason"; echo "Refused: $1"; exit 0; }
+          bot_id=$(gh api "users/$SLUG%5Bbot%5D" --jq .id)
+          if [ "$MODE" = apply-patch ]; then
+            printf 'Apply the workflow changes proposed on #%s (apply-patch)\n\nPatch-SHA256: %s\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
+              "$PR" "$(cat "$W/sha")" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
+          else
+            printf 'Merge %s into %s (merge-main)\n\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
+              "$DEFAULT" "$BRANCH" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
+          fi
+          git -c core.hooksPath=/dev/null -c user.name="$SLUG[bot]" \
+            -c user.email="$bot_id+$SLUG[bot]@users.noreply.github.com" commit -q --no-verify -F "$W/msg"
+          # Through the environment, never written to .git/config. No force: a branch that
+          # moved since the checkout is refused by GitHub.
+          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+               git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$BRANCH" 2> "$W/err"; then
+            cat "$W/err"
+            refuse "GitHub refused the push: the branch may have moved while this ran (add the label again), or the pusher App can't write to this repository."
+          fi
+          git rev-parse HEAD > "$W/landed"
+      - name: Report
+        if: always() && steps.check.conclusion != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"; run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
+          rc=0
+          # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+          if [ -s "$W/landed" ] && [ "$MODE" = apply-patch ]; then
+            body=$(printf '<!-- agent:apply-patch --> **Applied** the workflow changes as `%s` (patch sha256 `%s`). Restarting is still yours: add `allow:risk-2` to the issue if the protected-paths check asks for it, then re-add `agent:build`.' \
+              "$(head -c 12 "$W/landed")" "$(cat "$W/sha")")
+          elif [ -s "$W/landed" ]; then
+            body=$(printf '<!-- agent:merge-main --> **Merged** `%s` into `%s` as `%s`. Restarting is still yours: remove `needs-human:blocked` and re-add the stage label.' \
+              "$DEFAULT" "$BRANCH" "$(head -c 12 "$W/landed")")
+          elif [ -s "$W/reason" ]; then
+            body=$(printf '<!-- agent:%s-refused --> **Not done:** %s' "$MODE" "$(cat "$W/reason")")
+          else
+            body=$(printf '<!-- agent:%s-refused --> **Not done:** the run failed before it could finish; nothing was pushed. Read the run'"'"'s log.' "$MODE"); rc=1
+          fi
+          printf '%s\n\nRun: %s\n' "$body" "$run_url" | gh api "repos/$R/issues/$PR/comments" -F body=@- > /dev/null
+          gh api -X DELETE "repos/$R/issues/$PR/labels/$MODE" > /dev/null 2>&1 || true
+          exit "$rc"

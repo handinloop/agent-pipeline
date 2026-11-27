@@ -1,4 +1,4 @@
-# Owners and reminders for the human gates (needs-human:* labels).
+# Owners and reminders for the human gates (needs-human:* labels), and for stalled runs.
 name: agent-gate-handoff
 on:
   issues:
@@ -18,3 +18,4 @@ jobs:
     uses: handinloop/agent-pipeline/.github/workflows/gate-handoff.yml@v0
     with:
       owner: ""                  # a GitHub user; empty to use the owner of `*` in .github/CODEOWNERS
+      router-app-slug: ${{ vars.AGENT_ROUTER_SLUG }}   # needs-human:review counts only from QA or an admin/maintainer

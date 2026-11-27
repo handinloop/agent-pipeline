@@ -47,6 +47,11 @@ and `**Open questions:**` to route the issue.
 
 - **Every acceptance criterion is testable**: one observable outcome, numbered, so the
   builder can write a failing test for it and QA can check it.
+- **Name only paths that exist.** Every file under Likely changes exists on the default
+  branch, or is marked `(new)`. Check with Glob before you push: a wrong path in an
+  approved spec costs a second approval to fix.
+- **Size it for the merge gate.** A person reads the whole pull request before merging,
+  so estimate the build's changed lines outside the spec file, tests included.
 - **Estimate honestly.** Over about 400 changed lines, don't write one big spec: propose
   a split into smaller issues in the spec's Problem section and keep the estimate as it is.
   The workflow sends it back to a person to split.

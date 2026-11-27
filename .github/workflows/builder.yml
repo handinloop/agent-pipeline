@@ -309,6 +309,8 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+      actions: read         # the agent job, to tell a lost runner or a timeout from a failure
+      checks: read          # GitHub's annotations on it
     env:
       N: ${{ needs.route.outputs.n }}
       RESULT: ${{ needs.build.result }}
@@ -343,19 +345,53 @@ jobs:
           pr=$(gh pr list -R "$R" --head "$b" --state open --json number,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
           stage=agent:build; [ "$EVENT" = issues ] || stage=agent:revise
+          # A diff can hold lines of backticks (a Markdown file's code block, as context), so
+          # its fence is longer than any run of backticks in it, or a line could close it.
+          fence() { local n; n=$(grep -oE '`+' "$1" | awk '{ if (length > m) m = length } END { print m + 0 }')
+            printf '%*s' $(( n >= 3 ? n + 1 : 3 )) '' | tr ' ' '`'; }
+          # Why the agent job stopped, from GitHub's annotations on it: a lost runner (a spot
+          # reclaim, a VM out of memory) keeps no log, and a timeout isn't the agent's error.
+          cause() {
+            gh api --paginate "repos/$R/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              | jq -rs --arg j "$1" '[.[].jobs[]] | map(select(.name == $j or (.name | endswith(" / " + $j)))) | .[].id' \
+              | while read -r id; do gh api "repos/$R/check-runs/$id/annotations" --jq '.[].message'; done \
+              | grep -m1 -iE 'lost communication with the server|received a shutdown signal|exceeded the maximum execution time' || true; }
+          ended() { # $1 the job's key, $2 its result: one sentence for the escalation
+            local a
+            if [ "$2" = failure ] || [ "$2" = cancelled ]; then a=$(cause "$1"); else a=""; fi
+            a=$(printf '%s' "$a" | tr -s '\n\t' '  ' | cut -c1-300)
+            case "$a" in
+              "") echo "the $stage run ended: $2. Read the run's log." ;;
+              *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Work it pushed is on the branch; restart it, or raise timeout-minutes if it needs longer." ;;
+              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing: work it pushed is on the branch, so restart the stage." ;;
+            esac; }
+          changes=""
+          if [ -s "$out/workflow-changes.diff" ]; then
+            # Its own comment, by github-actions[bot], which the apply-patch workflow reads as
+            # the diff a person approved. Lines starting with a marker can't be diff lines.
+            f=$(fence "$out/workflow-changes.diff")
+            # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+            { echo '<!-- agent:workflow-changes v1 -->'
+              echo '**Workflow changes for a person to push.** The builder App can'"'"'t push changes under `.github/workflows/`. Read the diff below. To land it, an admin or maintainer adds `apply-patch` to the pull request (and `allow:risk-2` to the issue), or applies it on the branch by hand and pushes; then re-adds `agent:build` on the issue.'
+              echo; echo "${f}diff"; grep -v '^<!-- agent:' "$out/workflow-changes.diff" || true; echo "$f"
+              echo "Run: $run_url"; } > "$RUNNER_TEMP/changes.md"
+            if [ -n "$pr" ]; then
+              gh pr comment "$pr" -R "$R" --body-file "$RUNNER_TEMP/changes.md"; changes="the workflow-changes comment on #$pr"
+            else
+              gh issue comment "$N" -R "$R" --body-file "$RUNNER_TEMP/changes.md"; changes="the workflow-changes comment above"
+            fi
+          fi
           block() {
             GH_TOKEN=$ROUTER_TOKEN gh issue edit "$N" -R "$R" --remove-label agent:build --add-label needs-human:blocked
             if [ -n "$pr" ]; then GH_TOKEN=$ROUTER_TOKEN gh pr edit "$pr" -R "$R" --remove-label agent:revise --add-label needs-human:blocked; fi
             { echo '<!-- agent:escalation v1 -->'; echo "**Stopped:** $1"
               if [ -s "$out/escalation.md" ]; then grep -v '<!-- agent:' "$out/escalation.md" || true; fi
-              if [ -s "$out/workflow-changes.diff" ]; then
-                echo; echo 'Workflow changes for a person to apply on the branch and push:'; echo '```diff'
-                grep -v '<!-- agent:' "$out/workflow-changes.diff" || true; echo '```'; fi
+              if [ -n "$changes" ]; then echo; echo "The builder proposed a workflow change: see $changes."; fi
               echo "Run: $run_url"; } | gh issue comment "$N" -R "$R" --body-file -
             exit 0; }
-          [ "$RESULT" = success ] || block "the $stage run ended: $RESULT."
+          [ "$RESULT" = success ] || block "$(ended build "$RESULT")"
           [ ! -s "$out/escalation.md" ] || block "the builder has a question."
-          [ ! -s "$out/workflow-changes.diff" ] || block "the change needs a workflow edit only a person can push."
+          [ -z "$changes" ] || block "the change needs a workflow edit only a person can push."
           now=$(gh api "repos/$R/branches/$b" --jq .commit.sha 2>/dev/null || echo none)
           [ "$now" != none ] || block "no branch $b."
           [ "$now" != "$HEAD_BEFORE" ] || block "quiet run: the builder pushed nothing."

@@ -1,0 +1,18 @@
+# An admin or maintainer adds `apply-patch` (land the builder's proposed workflow change)
+# or `merge-main` (merge the default branch into the agent branch) to an agent's PR.
+# pull_request_target: this file runs as it is on the default branch, never the PR's copy.
+name: agent-apply-patch
+on:
+  pull_request_target:
+    types: [labeled]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+jobs:
+  push:
+    if: github.event.label.name == 'apply-patch' || github.event.label.name == 'merge-main'
+    uses: handinloop/agent-pipeline/.github/workflows/apply-patch.yml@v0
+    with:
+      pusher-app-client-id: ${{ vars.AGENT_PUSHER_CLIENT_ID }}
+    secrets: inherit

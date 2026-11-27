@@ -172,6 +172,8 @@ jobs:
     permissions:
       contents: read
       issues: write          # comments as github-actions[bot]
+      actions: read         # the agent job, to tell a lost runner or a timeout from a failure
+      checks: read          # GitHub's annotations on it
     env:
       N: ${{ github.event.issue.number }}
       RESULT: ${{ needs.scope.result }}
@@ -205,6 +207,23 @@ jobs:
           run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
           has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$1"; }
           label() { GH_TOKEN=$ROUTER_TOKEN gh issue edit "$N" -R "$R" "$@"; }
+          stage=scoper
+          # Why the agent job stopped, from GitHub's annotations on it: a lost runner (a spot
+          # reclaim, a VM out of memory) keeps no log, and a timeout isn't the agent's error.
+          cause() {
+            gh api --paginate "repos/$R/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              | jq -rs --arg j "$1" '[.[].jobs[]] | map(select(.name == $j or (.name | endswith(" / " + $j)))) | .[].id' \
+              | while read -r id; do gh api "repos/$R/check-runs/$id/annotations" --jq '.[].message'; done \
+              | grep -m1 -iE 'lost communication with the server|received a shutdown signal|exceeded the maximum execution time' || true; }
+          ended() { # $1 the job's key, $2 its result: one sentence for the escalation
+            local a
+            if [ "$2" = failure ] || [ "$2" = cancelled ]; then a=$(cause "$1"); else a=""; fi
+            a=$(printf '%s' "$a" | tr -s '\n\t' '  ' | cut -c1-300)
+            case "$a" in
+              "") echo "the $stage run ended: $2. Read the run's log." ;;
+              *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Work it pushed is on the branch; restart it, or raise timeout-minutes if it needs longer." ;;
+              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing: work it pushed is on the branch, so restart the stage." ;;
+            esac; }
           block() {
             label --remove-label agent:scoping --add-label needs-human:blocked
             { echo '<!-- agent:escalation v1 -->'; echo "**Stopped:** $1"
@@ -214,7 +233,7 @@ jobs:
           for f in "$out"/*; do
             if [ -f "$f" ] && has_secret "$f"; then echo "[withheld: it contained a secret-like string]" > "$f"; fi
           done
-          [ "$RESULT" = success ] || block "the scoper run ended: $RESULT."
+          [ "$RESULT" = success ] || block "$(ended scope "$RESULT")"
           [ ! -s "$out/escalation.md" ] || block "the scoper has a question."
           git config remote.origin.tagOpt --no-tags
           git for-each-ref --format='delete %(refname)' refs/tags | git update-ref --stdin

@@ -24,7 +24,8 @@
 | `agent:build` | a person (admin or maintain) | `agent:qa` on the PR, or `needs-human:blocked` |
 | `agent:qa` (PR) | router App, or a person (admin or maintain) | `needs-human:review` and the `agent-qa` status, `agent:revise` or `needs-human:blocked` |
 | `agent:revise` (PR) | router App only | `agent:qa`, or `needs-human:blocked` |
-| `needs-human:review` (PR) | router App | a person merges |
+| `needs-human:review` (PR) | router App (from anyone else but an admin or maintainer, removed) | a person merges |
+| `apply-patch`, `merge-main` (PR) | a person (admin or maintain) | removed when the push lands or is refused; the person restarts the stage |
 | `needs-human:blocked` | any publish job, spec-pin, protected-paths | a person answers and restarts the stage |
 | `allow:risk-2` | a person (admin or maintain) | removed on merge |
 
@@ -49,6 +50,7 @@ adding its own.
 | `github-actions[bot]` | route and publish jobs | per job, at most issues/pull-requests write | the only author whose marker comments routing reads |
 | Router App | route and publish jobs | Issues, Pull requests | labels that start the next workflow (`agent:qa`, `agent:revise`) |
 | Builder App | scoper, builder, CI fixer agent jobs | Contents, Pull requests (no Issues, no Workflows) | nothing |
+| Pusher App (optional) | the apply-patch job only, after every check, from an environment limited to the default branch | Contents, Workflows | nothing: it pushes what an admin or maintainer labelled |
 
 Labels applied with `GITHUB_TOKEN` don't start other workflows, which is why the
 hand-offs use the router App. Workflows that accept a bot's label check it came from
@@ -75,7 +77,10 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |
 | The builder changes CI or workflows | the builder App has no Workflows permission; GitHub refuses the push |
 | An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it |
-| An agent skips QA by adding `needs-human:review` itself | the required `agent-qa` commit status, set only by the QA publish job on the exact commit QA reviewed |
+| An agent skips QA by adding `needs-human:review` itself | the required `agent-qa` commit status, set only by the QA publish job on the exact commit QA reviewed; gate-handoff removes the label unless the router App or an admin or maintainer added it, so the merge handoff never reads as QA's pass |
+| A workflow change lands that a person didn't read | `apply-patch` takes only the latest unedited `github-actions[bot]` workflow-changes comment made before the label, from an admin or maintainer; paths under `.github/workflows/` only, no binary, symlink, submodule, rename or copy; the fence is longer than any backtick run in the diff, and is read the way GitHub renders it, so what lands is what was shown; the commit carries the patch's sha256 |
+| The branch runs code in the job that holds the pusher key | the apply-patch caller runs on `pull_request_target` (the default branch's copy); the branch is checked out as data with hooks off, linted with a blank actionlint config; the token is minted after every check and given to the push step only; no force push |
+| A run dies without reporting (lost runner, cancel) | publish jobs quote GitHub's annotation for a lost runner or timeout; the scheduled reminder catches a stage label left behind, and an agent PR with no pipeline label on it or its issue |
 | Someone edits a `github-actions[bot]` record (people with write access can edit others' comments) | records count only if never edited; QA rounds are counted from label events, which can't be edited |
 | A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
 | A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
@@ -94,6 +99,9 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 - **The Claude credential is in the agent's environment.** It gives no GitHub access, but
   treat a suspected leak as you would any secret: rotate it.
 - **Transcripts** are kept only by the builder job today.
+- **The person landing a patch decides on what they read.** `apply-patch` guarantees the
+  bytes match the comment they were shown, not that the change is safe; read workflow
+  diffs as carefully as any other change to CI.
 - **The read-to-approve window.** The route job checks the branch didn't move after the
   approval label, not between a person reading the spec and adding the label. The
   approval comment names the commit approved; check it matches what you read.

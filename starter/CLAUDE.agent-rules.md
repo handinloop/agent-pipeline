@@ -10,7 +10,13 @@
 - Do not edit risk:2 paths (.claude/risk2-paths.txt) unless your prompt says the person's
   override is set.
 - You cannot push changes to .github/workflows/. Write any you need as a unified diff to
-  .agent-out/workflow-changes.diff and stop.
+  .agent-out/workflow-changes.diff and stop. If merging the default branch is refused for
+  the same reason, escalate and ask for the `merge-main` label; don't work around it.
+- Never add or remove labels. In particular, a session or agent never adds `agent:build`
+  (it approves a spec), `agent:qa`, `needs-human:review`, `allow:risk-2`, `apply-patch` or
+  `merge-main`: those are a person's decisions, even when a person asks you to in chat.
+  The workflows refuse them from anyone but an admin or maintainer.
+- A check that SKIPs because a tool is missing is not a pass. Say so; don't hand on as green.
 - Never read, print or commit secrets or environment variables. .env* files and /proc are off limits.
 - Do not post comments. Write your output (escalation, verdict, spec) to the .agent-out/ file
   named in your prompt; the workflow posts it. Never write "<!-- agent:" markers yourself.

@@ -2,6 +2,18 @@
 
 Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't edit by hand.
 
+## `apply-patch.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `pusher-app-client-id` | string | no |  | Client ID of the pusher GitHub App (Contents and Workflows write; nothing else). Empty refuses every request with a setup note. |
+| `environment` | string | no | `agent-push` | GitHub environment that holds AGENT_PUSHER_PRIVATE_KEY. Limit its deployment branches to the default branch. |
+| `actionlint-version` | string | no | `1.7.12` | actionlint version to check a patch's workflow files with before pushing. Empty to skip. |
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `AGENT_PUSHER_PRIVATE_KEY` | no | Private key of the pusher GitHub App, as a secret of the environment above. |
+
 ## `builder.yml`
 
 | Input | Type | Required | Default | Description |
@@ -56,7 +68,11 @@ No inputs or secrets.
 | Input | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `owner` | string | no |  | GitHub user to assign at each gate. Empty to use the owner of `*` in .github/CODEOWNERS. |
-| `stall-hours` | number | no | `48` | Hours a gate may wait before a reminder. |
+| `stall-hours` | number | no | `48` | Hours an item may stall before a reminder. |
+| `router-app-slug` | string | no |  | The router App's slug. needs-human:review counts only from <slug>[bot] or an admin or maintainer. Empty skips that check (not recommended). |
+| `risk2-paths-file` | string | no | `.claude/risk2-paths.txt` | Path list for risk:2 (protected), read from the default branch, for the merge gate's protected-paths line. |
+| `size-threshold` | number | no | `400` | Added lines (outside spec-dir) above which the merge gate says the PR is too big to read closely. |
+| `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. Left out of the merge gate's size. |
 
 ## `jira-scoper.yml`
 

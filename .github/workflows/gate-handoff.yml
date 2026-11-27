@@ -1,7 +1,14 @@
 # Reusable workflow: owners and reminders for the human gates.
 #
-# - On a needs-human:* label: assigns the gate's owner and posts the next step.
-# - On a schedule: reminds on items waiting on a person for longer than stall-hours.
+# - On a needs-human:* label: assigns the gate's owner and posts the next step. At the
+#   merge gate (needs-human:review) it also states the PR's size and the protected paths
+#   it changes, so the person sees what they are approving before they open it. That
+#   label counts only from the router App (QA's publish job) or an admin or maintainer:
+#   from anyone else, the builder App included, it is removed with a comment.
+# - On a schedule: reminds on items that have stalled for longer than stall-hours: an
+#   item waiting on a person; an item whose agent stage label is still on it, so its run
+#   likely died without reporting (a lost runner, a cancelled run); and an agent PR that
+#   neither it nor its issue carries any pipeline label on, so nothing will move it.
 # Labels applied with a workflow's GITHUB_TOKEN (spec-pin, protected-paths) start no
 # workflow; those jobs post their own explanation instead.
 name: gate-handoff
@@ -14,9 +21,25 @@ on:
         type: string
         default: ""
       stall-hours:
-        description: 'Hours a gate may wait before a reminder.'
+        description: 'Hours an item may stall before a reminder.'
         type: number
         default: 48
+      router-app-slug:
+        description: 'The router App''s slug. needs-human:review counts only from <slug>[bot] or an admin or maintainer. Empty skips that check (not recommended).'
+        type: string
+        default: ""
+      risk2-paths-file:
+        description: 'Path list for risk:2 (protected), read from the default branch, for the merge gate''s protected-paths line.'
+        type: string
+        default: .claude/risk2-paths.txt
+      size-threshold:
+        description: 'Added lines (outside spec-dir) above which the merge gate says the PR is too big to read closely.'
+        type: number
+        default: 400
+      spec-dir:
+        description: 'Folder that holds the specs, without a trailing slash. Left out of the merge gate''s size.'
+        type: string
+        default: docs/specs
 
 permissions:
   contents: read
@@ -37,15 +60,48 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/CODEOWNERS
+          sparse-checkout: |
+            .github/CODEOWNERS
+            ${{ inputs.risk2-paths-file }}
           sparse-checkout-cone-mode: false
-      - env:
+      - name: Hand off
+        env:
           GH_TOKEN: ${{ github.token }}
           NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
+          IS_PR: ${{ github.event.pull_request.number != '' }}
           LABEL: ${{ github.event.label.name }}
+          SENDER: ${{ github.event.sender.login }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
           OWNER: ${{ inputs.owner }}
+          ROUTER_SLUG: ${{ inputs.router-app-slug }}
+          R2: ${{ inputs.risk2-paths-file }}
+          SIZE: ${{ inputs.size-threshold }}
+          SPEC_DIR: ${{ inputs.spec-dir }}
         run: |
           set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          # Path text is the agent's: as inline code, it gets more backticks than it holds.
+          jq_code='def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t
+            | $t + (if startswith("`") or endswith("`") then " " + . + " " else . end) + $t;'
+          if [ "$LABEL" = needs-human:review ]; then
+            # Only QA's publish job (as the router App) or a person who may merge opens the merge
+            # gate. The builder App can label its own PR, so its label must not read as QA's pass.
+            trusted=0
+            if [ -z "$ROUTER_SLUG" ]; then
+              trusted=1; echo "::warning::router-app-slug is not set, so anyone's needs-human:review counts."
+            elif [ "$SENDER" = "$ROUTER_SLUG[bot]" ]; then trusted=1
+            elif [ "$SENDER_TYPE" = User ]; then
+              case "$(role "$SENDER")" in admin|maintain) trusted=1 ;; esac
+            fi
+            if [ "$trusted" = 0 ]; then
+              gh api -X DELETE "repos/$R/issues/$NUM/labels/needs-human:review" > /dev/null || true
+              # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+              printf '<!-- gate-handoff --> **Not a merge gate:** `needs-human:review` was added by @%s, not by the QA workflow or an admin or maintainer, so it was removed. QA passing is what opens this gate: an admin or maintainer adds `agent:qa` to ask for a review.\n' "$SENDER" \
+                | gh api "repos/$R/issues/$NUM/comments" -F body=@- > /dev/null
+              exit 0
+            fi
+          fi
           owner=$OWNER
           if [ -z "$owner" ] && [ -f .github/CODEOWNERS ]; then
             owner=$(awk '$1 == "*" { sub(/^@/, "", $2); print $2; exit }' .github/CODEOWNERS)
@@ -54,17 +110,46 @@ jobs:
           case "$LABEL" in
             needs-human:spec-approval) next='Read the spec on the draft pull request. Approve it by adding `agent:build` (admin or maintain role), or say here what to change.' ;;
             needs-human:clarify) next='Answer the open questions or split the issue, then re-add `agent:scoping`.' ;;
-            needs-human:review) next='Read the QA verdict and the pull request (note its `size:large` and `risk:*` labels), then merge or request changes.' ;;
+            needs-human:review) next='Read the QA verdict and the pull request, then merge or request changes.' ;;
             needs-human:blocked) next='Read the escalation, answer or fix it, remove `needs-human:blocked`, then re-add the stage label.' ;;
             *) next='Read the last agent comment.' ;;
           esac
+          extra=""
+          if [ "$LABEL" = needs-human:review ] && [ "$IS_PR" = true ]; then
+            # What the person is approving, before they open it: its size, and the protected
+            # paths it changes (the list from the default branch). Posted either way.
+            files="$RUNNER_TEMP/files.json"
+            if gh api --paginate "repos/$R/pulls/$NUM/files?per_page=100" | jq -s 'add // []' > "$files" 2> /dev/null; then
+              extra=$(jq -r --arg spec "$SPEC_DIR/" --argjson max "$SIZE" '
+                (map(.additions) | add // 0) as $a | (map(.deletions) | add // 0) as $d
+                | (map(select(.filename | startswith($spec) | not) | .additions) | add // 0) as $o
+                | "**Size:** +\($a) −\($d) in \(length) files; +\($o) added outside `\($spec)`."
+                  + (if $o > $max then " That is over ~\($max) added lines, more than a merge gate can read closely: consider asking for a split." else "" end)' "$files")
+              if [ -f "$R2" ]; then
+                grep -Ev '^[[:space:]]*(#|$)' "$R2" > "$RUNNER_TEMP/risk2.txt" || true   # a blank pattern matches everything
+                hits=$(jq -r '.[] | .filename, (.previous_filename // empty)' "$files" | grep -Ef "$RUNNER_TEMP/risk2.txt" | sort -u || true)
+                if [ -z "$hits" ]; then
+                  extra+=$'\n'"**Protected paths changed:** none."
+                else
+                  extra+=$'\n'"**Protected paths changed** ($(wc -l <<< "$hits" | tr -d ' ')): $(head -n 20 <<< "$hits" | jq -Rrs "$jq_code"' split("\n") | map(select(. != "") | code) | join(", ")')"
+                fi
+              else
+                echo "::warning::$R2 is not on the default branch: no protected-paths line."
+                extra+=$'\n'"**Protected paths changed:** couldn't be read (no \`$R2\` on the default branch)."
+              fi
+            else
+              echo "::warning::The PR's files couldn't be read: no size line."
+              extra="**Size and protected paths:** couldn't be read (see the run's log)."
+            fi
+          fi
           who=""
           if [ -n "$owner" ] && [[ "$owner" != */* ]]; then   # a user; teams can't be assigned
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUM/assignees" -f "assignees[]=$owner" > /dev/null || true
+            gh api -X POST "repos/$R/issues/$NUM/assignees" -f "assignees[]=$owner" > /dev/null || true
             who="@$owner"
           fi
-          echo "<!-- gate-handoff --> **Waiting on ${who:-a person}.** $next" \
-            | gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F body=@- > /dev/null
+          { echo "<!-- gate-handoff --> **Waiting on ${who:-a person}.** $next"
+            if [ -n "$extra" ]; then echo; echo "$extra"; fi; } \
+            | gh api "repos/$R/issues/$NUM/comments" -F body=@- > /dev/null
 
   stalled:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -74,19 +159,44 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - env:
+      - name: Remind
+        env:
           GH_TOKEN: ${{ github.token }}
           HOURS: ${{ inputs.stall-hours }}
         run: |
           set -euo pipefail
+          R="$GITHUB_REPOSITORY"
           cutoff=$(date -u -d "$HOURS hours ago" +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate "repos/$R/issues?state=open&per_page=100" | jq -s 'add // []' > "$RUNNER_TEMP/issues.json"
+          gh api --paginate "repos/$R/pulls?state=open&per_page=100" | jq -s 'add // []' > "$RUNNER_TEMP/pulls.json"
+          # One row per stalled item: number, kind, label, assignees. An item is counted once.
+          # - waiting: a needs-human:* label.
+          # - running: an agent:* stage label and no needs-human:*; the publish job removes it
+          #   when the run ends, so one still there after stall-hours is a run that died.
+          # - lost: an open agent/issue-<n> PR from this repository, where neither the PR nor
+          #   its open issue carries any pipeline label, so no workflow will move it.
           # The reminder updates the item, so each one repeats at most every stall-hours.
-          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
-            | jq -rs --arg c "$cutoff" 'add // [] | .[]
-                | select(any(.labels[]; .name | startswith("needs-human:")))
-                | select(.updated_at < $c)
-                | "\(.number) \([.assignees[].login | "@" + .] | join(" "))"' \
-            | while read -r n who; do
-                echo "<!-- gate-stalled --> ${who:-Owners}: this has waited on a person for over $HOURS hours." \
-                  | gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -F body=@- > /dev/null
+          jq -r --arg c "$cutoff" --arg repo "$R" --slurpfile pulls "$RUNNER_TEMP/pulls.json" '
+            def stage: test("^(agent:(scoping|build|qa|revise)|needs-human:)");
+            def who: [.assignees[]?.login | "@" + .] | join(" ");
+            (map({key: (.number | tostring), value: [.labels[].name]}) | from_entries) as $labels
+            | (.[] | select(.updated_at < $c) | [.labels[].name] as $l
+                | if any($l[]; startswith("needs-human:")) then [.number, "waiting", "-", who]
+                  elif any($l[]; stage) then [.number, "running", ($l | map(select(stage)) | first), who]
+                  else empty end),
+              ($pulls[0][] | select(.updated_at < $c and .head.repo.full_name == $repo)
+                | (.head.ref | capture("^agent/issue-(?<n>[0-9]+)$").n) as $n
+                | select(any(.labels[].name; stage) | not)
+                | select(any(($labels[$n] // [])[]; stage) | not)
+                | [.number, "lost", $n, who])
+            | @tsv' "$RUNNER_TEMP/issues.json" \
+            | while IFS=$'\t' read -r n kind label who; do
+                # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+                case "$kind" in
+                  waiting) msg="this has waited on a person for over $HOURS hours." ;;
+                  running) msg=$(printf 'this has been at `%s` for over %s hours. Its run likely stopped without reporting (a lost runner, or a cancelled run): check the Actions tab, then remove and re-add `%s` to run it again.' "$label" "$HOURS" "$label") ;;
+                  lost) msg=$(printf 'this agent pull request has stalled for over %s hours with no pipeline label on it or on #%s, so nothing will move it. Add the label for its next step (`agent:qa` on this PR for a review, or `agent:build` on #%s to build again), or close it.' "$HOURS" "$label" "$label") ;;
+                esac
+                echo "<!-- gate-stalled --> ${who:-Owners}: $msg" \
+                  | gh api "repos/$R/issues/$n/comments" -F body=@- > /dev/null
               done

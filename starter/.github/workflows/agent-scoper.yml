@@ -6,6 +6,8 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read                  # publish tells a lost runner or a timeout from a failure
+  checks: read
 jobs:
   scoper:
     if: github.event.label.name == 'agent:scoping'

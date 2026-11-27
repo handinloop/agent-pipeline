@@ -195,6 +195,7 @@ jobs:
       pull-requests: write
       checks: read
       statuses: write       # the agent-qa commit status
+      actions: read         # the agent job, to tell a lost runner or a timeout from a failure
     env:
       PR: ${{ github.event.pull_request.number }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
@@ -230,12 +231,29 @@ jobs:
               gh api -X POST "repos/$R/statuses/$SHA" -f state="$1" -f context=agent-qa -f description="$2" -f target_url="$run_url" > /dev/null
             fi; }
           label() { GH_TOKEN=$ROUTER_TOKEN gh pr edit "$PR" -R "$R" "$@"; }
+          stage=QA
+          # Why the agent job stopped, from GitHub's annotations on it: a lost runner (a spot
+          # reclaim, a VM out of memory) keeps no log, and a timeout isn't the agent's error.
+          cause() {
+            gh api --paginate "repos/$R/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              | jq -rs --arg j "$1" '[.[].jobs[]] | map(select(.name == $j or (.name | endswith(" / " + $j)))) | .[].id' \
+              | while read -r id; do gh api "repos/$R/check-runs/$id/annotations" --jq '.[].message'; done \
+              | grep -m1 -iE 'lost communication with the server|received a shutdown signal|exceeded the maximum execution time' || true; }
+          ended() { # $1 the job's key, $2 its result: one sentence for the escalation
+            local a
+            if [ "$2" = failure ] || [ "$2" = cancelled ]; then a=$(cause "$1"); else a=""; fi
+            a=$(printf '%s' "$a" | tr -s '\n\t' '  ' | cut -c1-300)
+            case "$a" in
+              "") echo "the $stage run ended: $2. Read the run's log." ;;
+              *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Work it pushed is on the branch; restart it, or raise timeout-minutes if it needs longer." ;;
+              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing: work it pushed is on the branch, so restart the stage." ;;
+            esac; }
           block() {
             status failure "QA stopped: a person takes it from here"
             label --remove-label agent:qa --add-label needs-human:blocked
             echo "<!-- agent:escalation v1 --> **QA stopped:** $1 Run: $run_url" | gh pr comment "$PR" -R "$R" --body-file -
             exit 0; }
-          [ "$RESULT" = success ] || block "the QA run ended: $RESULT."
+          [ "$RESULT" = success ] || block "$(ended review "$RESULT")"
           [ -s "$out/verdict.md" ] || block "quiet run: no verdict written."
           has_secret "$out/verdict.md" && block "the verdict contained a secret-like string, so it was withheld."
           { echo '<!-- agent:qa v1 -->'; grep -v '<!-- agent:' "$out/verdict.md" || true; } | gh pr comment "$PR" -R "$R" --body-file -

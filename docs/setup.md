@@ -24,6 +24,21 @@ The same way, named for example `<org>-agent-router`:
   Metadata *read*. Nothing else.
 - Note its Client ID and slug, generate a private key, install it on the same repositories.
 
+## 2b. Optional: create the pusher App
+
+Only needed for the `apply-patch` and `merge-main` labels, which push what the builder
+App can't: a workflow change the builder proposed, or a merge of the default branch that
+brings in one. Without it, a person does those pushes by hand.
+
+- **Name:** for example `<org>-agent-pusher`.
+- **Repository permissions:** Contents *read and write*, Workflows *read and write*,
+  Metadata *read*. Nothing else.
+- Note its Client ID, generate a private key, install it on the same repositories.
+- In the repository's **Settings → Environments**, create an environment named
+  `agent-push`. Under **Deployment branches and tags**, allow the default branch only.
+  Add the private key there as the environment secret `AGENT_PUSHER_PRIVATE_KEY`, not as
+  a repository or organisation secret, so only the apply-patch job can read it.
+
 Neither App may be a code owner, an approver, or on a ruleset's bypass list.
 
 ## 3. Choose the Claude credential
@@ -45,6 +60,8 @@ level for several repositories):
 | Variable | `AGENT_BUILDER_SLUG` | the builder App's slug |
 | Variable | `AGENT_ROUTER_CLIENT_ID` | the router App's Client ID |
 | Variable | `AGENT_ROUTER_SLUG` | the router App's slug |
+| Variable | `AGENT_PUSHER_CLIENT_ID` | the pusher App's Client ID (optional, step 2b) |
+| Environment secret | `AGENT_PUSHER_PRIVATE_KEY` | in the `agent-push` environment only (optional, step 2b) |
 
 The Jira variant adds its own; see [jira.md](jira.md).
 
@@ -58,7 +75,8 @@ scripts/install-starter.sh /path/to/your/repo            # add --no-jira to skip
 
 It copies, without overwriting anything:
 
-- `.github/workflows/agent-*.yml`: the thin caller workflows
+- `.github/workflows/agent-*.yml`: the thin caller workflows (delete `agent-apply-patch.yml`
+  if you skip step 2b)
 - `.claude/agents/{scoper,builder,qa}.md`: the agents' instructions
 - `.claude/settings.json` and `.claude/hooks/guard-paths.sh`: tool limits and the guard hook
 - `.claude/risk0-paths.txt` and `.claude/risk2-paths.txt`: the path lists
@@ -124,7 +142,10 @@ Run each of these on a test issue and check the result:
 | Move a protected file to an unprotected folder | `risk / protected-paths` still fails (renames are checked by their old path) |
 | Add `allow:risk-2` from an account with only write access | ignored by the check and the builder |
 | Retarget an agent PR to another branch | `risk / protected-paths` fails: agent PRs must target the default branch |
-| Add `needs-human:review` to an agent PR by hand | the PR still can't merge: `agent-qa` is missing on its commit |
+| Add `needs-human:review` to an agent PR by hand | the PR still can't merge: `agent-qa` is missing on its commit; from an account without admin or maintain, the label is removed with a "Not a merge gate" comment |
+| QA passes on an agent PR | the merge handoff states the PR's size and the protected paths it changes |
+| Ask the builder for a workflow change, then add `apply-patch` to its PR as an admin or maintainer | the diff from the "Workflow changes for a person to push" comment is pushed by the pusher App, with a "Applied" comment; from a write-role account, a "Not done" comment and no push |
+| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch; on a conflict, a "Not done" comment naming the files |
 | Open a pull request from a fork, from a branch named `agent/issue-1` | no agent runs |
 
 ## 10. Roll out in phases
@@ -146,8 +167,24 @@ Run each of these on a test issue and check the result:
   if the last person to add it has the admin or maintain role, and it is removed
   automatically when the PR merges.
 - **Ask for QA again:** an admin or maintainer adds `agent:qa` to the PR.
-- **Apply a workflow change the builder proposed:** take the diff from its escalation
-  comment, apply it on the branch, push as yourself, then re-add `agent:build`.
+- **Apply a workflow change the builder proposed:** read the diff in the "Workflow changes
+  for a person to push" comment on the PR. To land it, add `apply-patch` to the PR (admin
+  or maintain role); it applies exactly that diff, lints it with actionlint and pushes it,
+  or says why not. Add `allow:risk-2` to the issue (workflows are protected paths), then
+  re-add `agent:build`. Without the pusher App, apply the diff on the branch by hand and
+  push as yourself. If a diff's fence looks cut short where it renders, a line of the diff
+  closed it: ask for a new build rather than landing a partial patch.
+- **The builder can't merge the default branch** (GitHub refuses its push because the
+  default branch changed a workflow): add `merge-main` to the PR. It merges and pushes, or
+  names the conflicted files, which you then merge by hand. Then restart the stage.
+- **A stalled item:** the scheduled gate-handoff run reminds on items waiting on a person,
+  on a stage label still there after `stall-hours` (its run likely died: a lost runner or
+  a cancelled run), and on an agent PR that neither it nor its issue carries a pipeline
+  label on. Each reminder names the label that moves it on.
+- **A run that lost its runner or hit its time limit:** the stop comment says so, quoting
+  GitHub's annotation; a lost runner keeps no log. Work pushed so far is on the branch:
+  restart the stage, or raise `timeout-minutes` (or use hosted runners for agent jobs if
+  your self-hosted pool is reclaimed often).
 - **Give QA more rounds:** an admin or maintainer comments exactly `Agent-Fix-Reset` on the
   issue; QA counts its rounds from there. The CI fixer's limit counts `fix(ci):` commits on
   the branch.

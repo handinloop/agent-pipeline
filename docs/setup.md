@@ -43,8 +43,9 @@ Neither App may be a code owner, an approver, or on a ruleset's bypass list.
 
 ## 3. Choose the Claude credential
 
-A Claude subscription token (Team, Pro, Max, Enterprise) or a Claude Platform API key.
-Set exactly one; see [authentication.md](authentication.md).
+Workload identity federation (no secret: the `-wif.yml` workflows, with `id-token: write`
+granted), or exactly one stored secret, a Claude Platform API key or a subscription token
+(Team, Pro, Max, Enterprise). See [authentication.md](authentication.md).
 
 ## 4. Add secrets and variables
 

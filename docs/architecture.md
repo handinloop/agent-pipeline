@@ -123,7 +123,11 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
   files, but a person's PR could weaken a caller. CODEOWNERS on `.github/` is the
   backstop; an organisation ruleset's required workflows give a hard guarantee.
 - **The Claude credential is in the agent's environment.** It gives no GitHub access, but
-  treat a suspected leak as you would any secret: rotate it.
+  treat a suspected leak as you would any secret: rotate it. With workload identity
+  federation (the `-wif.yml` workflows) nothing is stored, but the agent job holds
+  `id-token: write`, so code it runs can mint a GitHub OIDC token for the repository.
+  That reaches whatever trusts the repository's subject: keep cloud roles pinned to the
+  workflow and branch they are for.
 - **Transcripts** are kept only by the builder job today.
 - **The person landing a patch decides on what they read.** `apply-patch` guarantees the
   bytes match the comment they were shown, not that the change is safe; read workflow

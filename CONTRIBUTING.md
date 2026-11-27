@@ -12,7 +12,9 @@ Thanks for helping. A few rules keep the pipeline safe to run.
    `permission-*` inputs.
 4. **Pin every action by full commit SHA**, with the version in a comment.
 5. **A correct refusal ends green**, with a comment saying why. Red means broken.
-6. **Docs follow the code.** A change to an input, label, secret or behaviour updates the
+6. **Never edit a `-wif.yml` file.** It is generated from its source by
+   `scripts/gen-wif.py`: edit the source, then run the script.
+7. **Docs follow the code.** A change to an input, label, secret or behaviour updates the
    docs in the same pull request. `docs/reference.md` is generated.
 
 ## Before you open a pull request
@@ -23,6 +25,7 @@ actionlint .github/workflows/*.yml starter/.github/workflows/*.yml
 shellcheck -x scripts/*.sh tests/*.sh tests/lib/*.sh starter/.claude/hooks/*.sh
 fail=0; for t in tests/*.sh; do bash "$t" || fail=1; done; echo "tests failed: $fail"
 python3 scripts/gen-reference.py --check
+python3 scripts/gen-wif.py --check
 ```
 
 The `selftest` workflow runs the same checks.

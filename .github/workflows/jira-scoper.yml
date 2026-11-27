@@ -120,7 +120,12 @@ jobs:
           [ -n "$mover" ] || { echo "::error::cannot tell who moved the issue"; exit 1; }
           # Needs the service account's "Browse users and groups" permission.
           if ! j "user/groups?accountId=$mover" | jq -e --arg g "$APPROVERS" 'any(.[]; .name == $g)' > /dev/null; then
-            echo "::error::moved by someone outside $APPROVERS"; exit 1
+            # A correct refusal ends green, with a note on the issue saying why.
+            jq -n --arg t "Agent scoping not started: the move into $SCOPING was made by someone outside $APPROVERS." \
+              '{body: {type: "doc", version: 1, content: [{type: "paragraph", content: [{type: "text", text: $t}]}]}}' \
+              | curl -sf -u "$JIRA_USER:$JIRA_TOKEN" -H 'Content-Type: application/json' -X POST -d @- \
+                  "$JIRA_BASE/rest/api/3/issue/$KEY/comment" > /dev/null || true
+            echo "Refused: moved by someone outside $APPROVERS."; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           mkdir -p "$RUNNER_TEMP/in"
           jq '{key: .key, summary: .fields.summary, description: .fields.description}' "$RUNNER_TEMP/raw.json" > "$RUNNER_TEMP/in/issue.json"

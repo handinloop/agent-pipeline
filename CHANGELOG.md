@@ -14,6 +14,15 @@
   `agent:ci-fix`, counted since the last admin or maintainer's `Agent-Fix-Reset`: the
   builder App has no Issues permission, and label events can't be edited or deleted.
 
+- **An approval in the same second as a push is refused** (#8): timestamps are to the
+  second, so the push may have come after the `agent:build` label. Re-add the label.
+- **A Jira move by someone outside the approver group ends green** (#8), with a note on
+  the Jira issue, as a correct refusal should; only "can't tell who moved it" stays red.
+- **Docs** (#8): the threat model no longer says agents can't read their environment
+  (an allowed interpreter can), and "What is left over" says plainly that tool lists are
+  not a sandbox. The builder's instructions point at the CI log file it is given.
+  CONTRIBUTING runs `selftest`'s own commands and describes the pinned-tag releases.
+
 **Upgrading callers:** run `scripts/create-labels.sh` again for the new `agent:ci-fix`
 label; without it the CI fixer stops (red) before an attempt. No caller changes. A
 branch in flight starts with a fresh budget: its earlier `fix(ci):` commits no longer

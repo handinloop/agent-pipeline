@@ -103,7 +103,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - id: r
+      - name: Record the approval
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
@@ -157,7 +158,9 @@ jobs:
             t_label=$(events "$n" | jq -r 'map(select(.event == "labeled" and .label.name == "agent:build")) | last | .created_at // ""')
             last_push=$(gh api "repos/$R/activity?ref=refs/heads/agent/issue-$n&per_page=1" --jq '.[0] | "\(.after) \(.timestamp)"' 2>/dev/null || echo "")
             if [ -z "$t_label" ] || [ -z "$last_push" ]; then refuse "couldn't confirm the branch is unchanged since the approval label. Re-add \`agent:build\`."; fi
-            if [ "${last_push%% *}" != "$sha" ] || [[ "${last_push#* }" > "$t_label" ]]; then
+            # A push in the label's own second counts as after it: timestamps are to the second,
+            # so which came first can't be told, and the approval must not cover it.
+            if [ "${last_push%% *}" != "$sha" ] || ! [[ "${last_push#* }" < "$t_label" ]]; then
               refuse "agent/issue-$n changed after \`agent:build\` was added. Read it again, then re-add the label."
             fi
             # shellcheck disable=SC2016  # backticks are Markdown, not command substitution

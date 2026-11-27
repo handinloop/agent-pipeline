@@ -20,8 +20,8 @@ Thanks for helping. A few rules keep the pipeline safe to run.
 ```bash
 pip install actionlint-py shellcheck-py pyyaml
 actionlint .github/workflows/*.yml starter/.github/workflows/*.yml
-shellcheck scripts/*.sh tests/*.sh starter/.claude/hooks/*.sh
-bash tests/paths.sh && bash tests/hook.sh
+shellcheck -x scripts/*.sh tests/*.sh tests/lib/*.sh starter/.claude/hooks/*.sh
+for t in tests/*.sh; do bash "$t"; done
 python3 scripts/gen-reference.py --check
 ```
 
@@ -29,6 +29,8 @@ The `selftest` workflow runs the same checks.
 
 ## Releases
 
-Maintainers tag `vX.Y.Z`, then move the major tag (`v0`) to it, and note the change in
-CHANGELOG.md. A change that alters inputs, secrets, labels or required setup is called
-out under **Upgrading**.
+Maintainers tag `vX.Y.Z` and note the change in CHANGELOG.md, under a `## X.Y.Z` heading
+that takes the entries from **Unreleased**. There is no moving major tag (`v0`): callers
+pin a release tag or its commit SHA, and move only after reading the CHANGELOG. The same
+release moves the starter callers' `@vX.Y.Z` to it. A change that alters inputs, secrets,
+labels or required setup is called out under **Upgrading**.

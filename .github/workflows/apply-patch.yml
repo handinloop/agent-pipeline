@@ -181,25 +181,28 @@ jobs:
           git rev-parse HEAD > "$W/head"
           # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
           if [ "$MODE" = apply-patch ]; then
-            if g apply --reverse --check "$W/patch.diff" 2> /dev/null; then
-              refuse "the patch is already on \`$BRANCH\`: nothing to land."
+            # Forward first: a hunk may match at an offset, so a patch whose result already
+            # appears elsewhere in the file also applies in reverse. Reverse only explains a failure.
+            if ! g apply --index --whitespace=nowarn "$W/patch.diff" 2> "$W/err"; then
+              if g apply --reverse --check "$W/patch.diff" 2> /dev/null; then
+                refuse "the patch is already on \`$BRANCH\`: nothing to land."
+              fi
+              refuse "the patch doesn't apply to the branch's head \`$(head -c 12 "$W/head")\`. The builder may have pushed since: ask for a new build, or apply it by hand."
             fi
-            g apply --index --whitespace=nowarn "$W/patch.diff" 2> "$W/err" \
-              || refuse "the patch doesn't apply to the branch's head \`$(head -c 12 "$W/head")\`. The builder may have pushed since: ask for a new build, or apply it by hand."
             bad=$(git diff --cached --name-only | grep -v '^\.github/workflows/' || true)
             [ -z "$bad" ] || refuse "applying the patch staged files outside \`.github/workflows/\`."
             ! git diff --cached --quiet || refuse "the patch changes nothing on \`$BRANCH\`."
           else
-            git rev-parse "origin/$DEFAULT" > "$W/main"   # the commit merged, for the Merged-Main trailer
-            if git merge-base --is-ancestor "origin/$DEFAULT" HEAD; then
+            git rev-parse "refs/remotes/origin/$DEFAULT" > "$W/main"   # the commit merged, for the Merged-Main trailer
+            if git merge-base --is-ancestor "refs/remotes/origin/$DEFAULT" HEAD; then
               refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
             fi
             # A branch's own merge attribute (merge=union, merge=ours) would decide conflicts
             # this is meant to refuse.
-            if git diff "origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
+            if git diff "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
               refuse "\`$BRANCH\` changes a \`merge\` attribute in \`.gitattributes\`, which could resolve conflicts silently. Merge it by hand and push."
             fi
-            if ! g merge --no-ff --no-commit "origin/$DEFAULT" > "$W/err" 2>&1; then
+            if ! g merge --no-ff --no-commit "refs/remotes/origin/$DEFAULT" > "$W/err" 2>&1; then
               conflicts=$(git diff --name-only --diff-filter=U | head -n 20 | jq -Rrs '
                 def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t;
                 split("\n") | map(select(. != "") | code) | join(", ")')
@@ -223,7 +226,7 @@ jobs:
           # apply-patch: the workflows the patch changed. merge-main: the merged workflows that
           # differ from the default branch's, where a textual merge could have combined the
           # branch's own workflow changes with the default branch's into something broken.
-          base=HEAD; [ "$MODE" = apply-patch ] || base="origin/$DEFAULT"
+          base=HEAD; [ "$MODE" = apply-patch ] || base="refs/remotes/origin/$DEFAULT"
           mapfile -t files < <(git diff --cached --name-only --diff-filter=d "$base" -- .github/workflows/)
           if [ "${#files[@]}" = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           # The release tarball, checked against a pinned sha256: this job later holds the

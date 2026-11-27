@@ -161,6 +161,20 @@ g apply --index "$W/patch.diff"; g commit -qm landed
 run_step "$wf" "Apply the patch, or merge the default branch" branch
 expect "apply: already on the branch" '[ "$rc" = 0 ] && ! ok && grep -q "already on" <<< "$(reason)"'
 
+# A valid patch whose result already appears elsewhere in the file (a hunk can match at
+# an offset in reverse) still lands: the reverse check only explains a failed apply.
+check apply-patch alice User "[$c_good]"; repos
+f=.github/workflows/ci.yml
+printf 'a\nb\nc\nkey: bar\nd\ne\nf\nx\na\nb\nc\nkey: foo\nd\ne\nf\n' > "$T/work/branch/$f"; g commit -qam blocks
+sed -i '12s/foo/bar/' "$T/work/branch/$f"; g diff > "$W/patch.diff"; g checkout -q -- "$f"
+run_step "$wf" "Apply the patch, or merge the default branch" branch
+expect "apply: a repeated block is not mistaken for already applied" 'ok && g diff --cached --name-only | grep -qx "$f"'
+# A patch that applies but changes nothing is refused as such.
+check apply-patch alice User "[$c_good]"; repos
+printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1,2 +1,2 @@\n-name: ci\n+name: ci\n # usage:\n' "$f" "$f" "$f" "$f" > "$W/patch.diff"
+run_step "$wf" "Apply the patch, or merge the default branch" branch
+expect "apply: a no-op patch changes nothing" '[ "$rc" = 0 ] && ! ok && grep -q "changes nothing" <<< "$(reason)"'
+
 # merge-main lints the merged workflows that differ from the default branch's, and records
 # the commit it merged.
 merge_case() { # actionlint exit code
@@ -168,7 +182,10 @@ merge_case() { # actionlint exit code
   # The branch has its own workflow change (landed earlier); the default branch moves on.
   printf 'name: ci\n# usage:\n```\non: [push]\njobs: {}\n' > "$T/work/branch/.github/workflows/ci.yml"
   g commit -qam "landed workflow change"
-  echo b > "$T/up/b.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2; g fetch -q origin
+  echo b > "$T/up/b.txt"; echo 'on: push' > "$T/up/.github/workflows/main-only.yml"
+  git -C "$T/up" add -A; git -C "$T/up" commit -qm main2; g fetch -q origin
+  # A tag named like the remote-tracking ref, at the branch's base: must not be what merges.
+  g tag origin/main "$(g merge-base HEAD refs/remotes/origin/main)"
   git -C "$T/up" checkout -q --detach   # let the scratch remote take pushes to any branch
   run_step "$wf" "Apply the patch, or merge the default branch" branch
   ok || echo "merge_case: the merge itself was refused: $(reason)"
@@ -178,12 +195,14 @@ merge_case() { # actionlint exit code
 merge_case 1
 expect "merge lint: the combined workflow is linted, and a finding refuses" \
   '[ "$rc" = 0 ] && grep -q ".github/workflows/ci.yml" "$T/linted" && ! ok && grep -q "the merged workflows" <<< "$(reason)"'
+expect "merge lint: the default branch's own workflow change is not linted" '! grep -q "main-only.yml" "$T/linted"'
 merge_case 0
 fx "users/acme-pusher%5Bbot%5D" '{"id":42}'
 PUSH_TOKEN=secret SLUG=acme-pusher SENDER_ID=7 run_step "$wf" "Commit and push" branch
 expect "merge push: two parents and a Merged-Main trailer" \
   '[ -s "$W/landed" ] && [ "$(git -C "$T/up" rev-list --parents -n1 agent/issue-5 | wc -w)" = 3 ] \
    && git -C "$T/up" log -1 --format=%B agent/issue-5 | grep -qx "Merged-Main: $(git -C "$T/up" rev-parse main)"'
+expect "merge: a tag named origin/main is not what merges" 'git -C "$T/up" merge-base --is-ancestor main agent/issue-5'
 
 # The report: always a comment and the label removed; red only when nothing explains it.
 report() { : > "$CALLS"; run_step "$wf" "Report"; }

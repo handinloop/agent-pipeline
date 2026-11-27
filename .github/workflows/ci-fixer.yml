@@ -48,7 +48,7 @@ on:
         type: string
         default: "Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)"
       max-attempts:
-        description: 'CI fix attempts per branch before a person takes over.'
+        description: 'CI fix attempts per issue (the router App''s agent:ci-fix labels on it, since the last Agent-Fix-Reset) before a person takes over.'
         type: number
         default: 3
     secrets:
@@ -77,6 +77,11 @@ jobs:
       && startsWith(github.event.workflow_run.head_branch, 'agent/issue-')
       && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    # One route at a time per branch: two CI workflows failing on one commit would
+    # otherwise both count the budget before either records its attempt.
+    concurrency:
+      group: agent-ci-fix-route-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     timeout-minutes: 5
     permissions:
       contents: read
@@ -151,7 +156,12 @@ jobs:
           # Record this attempt before the agent starts: off, then on, so each attempt is a new
           # label event. Without the label (scripts/create-labels.sh), stop rather than run
           # an attempt that isn't counted.
-          GH_TOKEN=$ROUTER_TOKEN gh issue edit "$issue" -R "$R" --remove-label agent:ci-fix > /dev/null 2>&1 || true
+          # If the label is on the issue, removing it must work: adding a label already there
+          # writes no event, and the attempt would go uncounted.
+          if gh issue view "$issue" -R "$R" --json labels --jq '.labels[].name' | grep -qx 'agent:ci-fix'; then
+            GH_TOKEN=$ROUTER_TOKEN gh issue edit "$issue" -R "$R" --remove-label agent:ci-fix > /dev/null \
+              || { echo "::error::couldn't take agent:ci-fix off #$issue to record this attempt; not running it uncounted."; exit 1; }
+          fi
           if ! GH_TOKEN=$ROUTER_TOKEN gh issue edit "$issue" -R "$R" --add-label agent:ci-fix > /dev/null; then
             echo "::error::couldn't label #$issue agent:ci-fix, which counts the CI fixer's attempts: create the pipeline's labels (scripts/create-labels.sh)."; exit 1
           fi

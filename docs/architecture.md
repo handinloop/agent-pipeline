@@ -92,11 +92,25 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 
 - **The builder job holds the builder App token while it runs code**, so a hijacked
   builder could push to any branch the token reaches (not only `agent/*`; nothing in
-  GitHub limits an App to a branch prefix) or edit PRs, though not issues, issue labels
-  or workflows. A push to a person's open PR is caught: `protected-paths` treats a PR the
-  builder pushed to as an agent's, by the repository's activity log. A push to a branch
-  with no PR is not, until one is opened. For repositories with high-risk code, split
-  further: a read-only agent job uploads a patch, and a trusted job pushes it.
+  GitHub limits an App to a branch prefix) or edit PRs, though not issues or workflows.
+  A push to a person's open PR is caught: `protected-paths` treats a PR the builder
+  pushed to as an agent's, by the repository's activity log. A push to a branch with no
+  PR is not, until one is opened; nor is a PR the builder opens into a person's branch
+  that the person merges there (the log records the merge as theirs). For repositories
+  with high-risk code, split further: a read-only agent job uploads a patch, and a
+  trusted job pushes it.
+- **The round and attempt counts trust a label's name.** QA rounds and CI-fix attempts
+  count label events by the label's name. If an App with Pull requests write can rename
+  repository labels (unconfirmed), a hijacked builder could rename `agent:qa` or
+  `agent:ci-fix` and create a fresh one, and the counts would restart. Deleting the label
+  instead stops the CI fixer (fails closed). Watch for label renames in the audit log.
+- **Overrides last until merge.** `allow:risk-2` on an issue, or on a person's PR the
+  builder reached, covers every later push to that PR until it merges, including further
+  protected changes. Remove it when the change it was for is in.
+- **The activity log can't always answer.** A PR whose head the log doesn't show (a
+  renamed branch, or one older than the log keeps) fails `protected-paths` closed; a
+  re-run won't clear it, a new commit will. A branch name the builder ever pushed to
+  stays "reached" for any later PR from that name, which over-blocks.
 - **Pull-request workflows run the PR's own copy.** The builder can't change workflow
   files, but a person's PR could weaken a caller. CODEOWNERS on `.github/` is the
   backstop; an organisation ruleset's required workflows give a hard guarantee.

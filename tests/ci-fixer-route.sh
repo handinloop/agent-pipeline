@@ -27,6 +27,7 @@ label_event() { # $1 actor, $2 time
 }
 route() { # $1 the issue's label events (a JSON array), $2 its comments
   fx "pr_view" '{"labels":[]}'
+  [ -e "$FX/issue_view.json" ] || fx "issue_view" '{"labels":[]}'
   fx "repos/o/r/issues/5/events?per_page=100" "$1"
   fx "repos/o/r/issues/5/comments?per_page=100" "${2:-[]}"
   run_step "$wf" "$step"
@@ -75,6 +76,15 @@ expect "write-role reset: still blocked" '! go_on && grep -q needs-human:blocked
 new_case; repo
 GH_FAIL_WRITES='--add-label agent:ci-fix' route '[]'
 expect "label missing: red, no go" '[ "$rc" != 0 ] && ! go_on && grep -q "create-labels" "$T/stdout"'
+
+# The label is still on the issue from the last attempt: it comes off first, then on.
+new_case; repo; fx "issue_view" '{"labels":[{"name":"agent:ci-fix"}]}'
+route '[]'
+expect "label already on: removed, then added" 'go_on && [ "$(grep -n -- "--remove-label" "$CALLS" | cut -d: -f1)" -lt "$(grep -n -- "--add-label" "$CALLS" | cut -d: -f1)" ]'
+# ... and if it can't come off, no attempt runs uncounted.
+new_case; repo; fx "issue_view" '{"labels":[{"name":"agent:ci-fix"}]}'
+GH_FAIL_WRITES='--remove-label agent:ci-fix' route '[]'
+expect "label stuck on: red, no go, not added" '[ "$rc" != 0 ] && ! go_on && ! labelled'
 
 [ "$fail" = 0 ] && echo "ci-fixer route: all cases pass"
 exit "$fail"

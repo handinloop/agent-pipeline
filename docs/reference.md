@@ -51,7 +51,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
 | `setup-command` | string | no |  | Command run before the agent, e.g. "make agent-setup". Empty for none. |
 | `build-tools` | string | no | `Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)` | Extra --allowedTools entries for your stack, comma-separated. |
-| `max-attempts` | number | no | `3` | CI fix attempts per branch before a person takes over. |
+| `max-attempts` | number | no | `3` | CI fix attempts per issue (the router App's agent:ci-fix labels on it, since the last Agent-Fix-Reset) before a person takes over. |
 
 | Secret | Required | Description |
 | --- | --- | --- |

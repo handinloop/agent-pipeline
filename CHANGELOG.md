@@ -15,7 +15,10 @@
   builder App has no Issues permission, and label events can't be edited or deleted.
 
 **Upgrading callers:** run `scripts/create-labels.sh` again for the new `agent:ci-fix`
-label; without it the CI fixer stops (red) before an attempt. No caller changes.
+label; without it the CI fixer stops (red) before an attempt. No caller changes. A
+branch in flight starts with a fresh budget: its earlier `fix(ci):` commits no longer
+count. The CI fixer's route runs one at a time per branch, so two CI workflows failing
+on one commit can't both spend the same attempt.
 
 ## 0.3.0
 

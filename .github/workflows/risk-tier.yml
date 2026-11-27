@@ -139,11 +139,12 @@ jobs:
           # that made this head, fail closed. Only a PR that changes a protected path asks.
           reached=0
           if [ "$agent" = 0 ] && [ "$HEAD_REPO" = "$R" ] && [ -n "$hits" ]; then
-            gh api --paginate "repos/$R/activity?ref=refs/heads/$BRANCH&per_page=100" 2> /dev/null \
+            ref=$(jq -rn --arg b "refs/heads/$BRANCH" '$b | @uri')   # git allows #, &, + and % in names
+            gh api --paginate "repos/$R/activity?ref=$ref&per_page=100" 2> /dev/null \
               | jq -s 'add // []' > "$RUNNER_TEMP/activity.json" \
               || fail "Couldn't read who pushed to \`$BRANCH\` (the repository's activity log). Re-run this check."
             jq -e --arg h "$HEAD_SHA" 'any(.[]; .after == $h)' "$RUNNER_TEMP/activity.json" > /dev/null \
-              || fail "The activity log doesn't show the push that made \`$HEAD_SHA\` yet, so who pushed it can't be told. Re-run this check in a minute."
+              || fail "The activity log doesn't show the push that made \`$HEAD_SHA\` yet, so who pushed it can't be told. Re-run this check in a minute; if it keeps failing (a branch renamed, or older than the log), push a new commit."
             if jq -e --arg b "$BOT" 'any(.[]; .actor.login == $b)' "$RUNNER_TEMP/activity.json" > /dev/null; then reached=1; fi
           fi
           [ "$agent" = 1 ] || [ "$reached" = 1 ] || exit 0   # human PRs: CODEOWNERS governs risk:2 paths

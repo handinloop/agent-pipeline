@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329  # `expect` evals its condition later: single quotes, and helpers and variables used only there, are deliberate
 # apply-patch.yml: who may land a patch or merge the default branch, which diff is taken,
 # what is refused, and the report. Offline: a stub gh and scratch git repositories.
 set -euo pipefail

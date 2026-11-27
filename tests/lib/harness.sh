@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # rc, fail, T, FX and CALLS are read by the test that sources this
 # Shared helpers for the step tests: run one workflow step's `run:` script offline, with
 # tests/lib/gh standing in for the gh CLI. Source this file.
 #   new_case                     a fresh $T (RUNNER_TEMP), $FX (fixtures) and $CALLS

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329  # `expect` evals its condition later: single quotes, and helpers and variables used only there, are deliberate
 # builder.yml's publish step: the workflow-changes comment's fence, and why a run stopped.
 set -euo pipefail
 # shellcheck source=tests/lib/harness.sh

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329  # `expect` evals its condition later: single quotes, and helpers and variables used only there, are deliberate
 # gate-handoff.yml: who may open the merge gate, what the merge handoff says, and which
 # stalled items get a reminder.
 set -euo pipefail

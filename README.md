@@ -39,9 +39,9 @@ Details, the threat model and what is left over: [docs/architecture.md](docs/arc
 
 | Workflow | Started by | What it does |
 | --- | --- | --- |
-| `scoper.yml` | `agent:scoping` on an issue | writes `docs/specs/issue-<n>.md` on `agent/issue-<n>` with a draft PR, then routes it |
+| `scoper.yml` | `agent:scoping` on an issue | the agent (read-only, no shell) drafts the spec; the publish job commits it as `docs/specs/issue-<n>.md` on `agent/issue-<n>` with a draft PR, then routes it |
 | `builder.yml` | `agent:build` (admin/maintain), or `agent:revise` from the router App | records the approval, builds tests-first, hands to QA or stops |
-| `qa.yml` | `agent:qa` on the PR | reviews from the default branch against the approved spec; posts the verdict, sets the required `agent-qa` status, and routes |
+| `qa.yml` | `agent:qa` on the PR | reviews from the default branch against the approved spec; posts the verdict, sets the required `agent-qa` status, and routes: a pass while `protected-paths` or `spec / pin` fails goes to a person, not back to the builder |
 | `ci-fixer.yml` | CI failing on an `agent/issue-*` branch | one fix per run, at most 3, then a person |
 | `risk-tier.yml` | every PR | `risk:0/1/2` and `size:large` labels; the required `protected-paths` check |
 | `spec-pin.yml` | every PR | required check: the spec can't change after approval |

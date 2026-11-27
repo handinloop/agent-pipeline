@@ -3,10 +3,13 @@
 
 Reads answer from $GH_FIXTURES/<key>.json, where key is the API path (for `gh api`) or
 the subcommand (`pr_list`, `issue_view`, ...), with every character outside
-[A-Za-z0-9._-] turned into `_`. A read with no fixture fails like a 404. Every write
-(an `api` call with a method other than GET or with fields, and `edit`, `comment`,
-`ready`) is appended to $GH_CALLS as one JSON line: {"args": [...], "stdin": "..."}.
---jq is applied with the real jq.
+[A-Za-z0-9._-] turned into `_`. A read with no fixture fails like a 404. A file
+<key>.exit beside it holds the exit code to answer with (gh pr checks exits non-zero
+when a check failed). Every write (an `api` call with a method other than GET or with
+fields, and `edit`, `comment`, `ready`, `close`, `create`) is appended to $GH_CALLS as one
+JSON line: {"args": [...], "stdin": "..."}. A write whose arguments, joined by spaces,
+match the regular expression in $GH_FAIL_WRITES is logged and then fails. --jq is
+applied with the real jq.
 """
 import json
 import os
@@ -31,6 +34,10 @@ def log():
     stdin = "" if sys.stdin.isatty() else sys.stdin.read()
     with open(os.environ["GH_CALLS"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"args": sys.argv[1:], "stdin": stdin}) + "\n")
+    pattern = os.environ.get("GH_FAIL_WRITES", "")
+    if pattern and re.search(pattern, " ".join(sys.argv[1:])):
+        sys.stderr.write("gh: refused (HTTP 422)\n")
+        sys.exit(1)
 
 
 def answer(key):
@@ -39,12 +46,15 @@ def answer(key):
         sys.stderr.write(f"gh: Not Found (HTTP 404) [{key}]\n")
         sys.exit(1)
     data = open(path, encoding="utf-8").read()
+    code = 0
+    if os.path.exists(path[:-len(".json")] + ".exit"):
+        code = int(open(path[:-len(".json")] + ".exit", encoding="utf-8").read().strip())
     if jq is not None:
         r = subprocess.run(["jq", "-r", jq], input=data, capture_output=True, text=True)
         sys.stdout.write(r.stdout)
-        sys.exit(r.returncode)
+        sys.exit(r.returncode or code)
     sys.stdout.write(data)
-    sys.exit(0)
+    sys.exit(code)
 
 
 if args and args[0] == "api":
@@ -68,7 +78,7 @@ if args and args[0] == "api":
         log()
         sys.exit(0)
     answer(path.lstrip("/"))
-if len(args) >= 2 and args[1] in ("edit", "comment", "ready", "close"):
+if len(args) >= 2 and args[1] in ("edit", "comment", "ready", "close", "create"):
     log()
     sys.exit(0)
 answer("_".join(args[:2]))

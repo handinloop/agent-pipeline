@@ -145,7 +145,7 @@ Run each of these on a test issue and check the result:
 | Add `needs-human:review` to an agent PR by hand | the PR still can't merge: `agent-qa` is missing on its commit; from an account without admin or maintain, the label is removed with a "Not a merge gate" comment |
 | QA passes on an agent PR | the merge handoff states the PR's size and the protected paths it changes |
 | Ask the builder for a workflow change, then add `apply-patch` to its PR as an admin or maintainer | the diff from the "Workflow changes for a person to push" comment is pushed by the pusher App, with a "Applied" comment; from a write-role account, a "Not done" comment and no push |
-| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch; on a conflict, a "Not done" comment naming the files |
+| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch, with a `Merged-Main` trailer; on a conflict, or an actionlint finding in a workflow that differs from the default branch's, a "Not done" comment saying which |
 | Open a pull request from a fork, from a branch named `agent/issue-1` | no agent runs |
 
 ## 10. Roll out in phases
@@ -175,8 +175,10 @@ Run each of these on a test issue and check the result:
   push as yourself. If a diff's fence looks cut short where it renders, a line of the diff
   closed it: ask for a new build rather than landing a partial patch.
 - **The builder can't merge the default branch** (GitHub refuses its push because the
-  default branch changed a workflow): add `merge-main` to the PR. It merges and pushes, or
-  names the conflicted files, which you then merge by hand. Then restart the stage.
+  default branch changed a workflow): add `merge-main` to the PR. It merges, lints the
+  merged workflows that differ from the default branch's, and pushes a commit with a
+  `Merged-Main` trailer; or it names the conflicted files, which you then merge by hand.
+  Then restart the stage.
 - **A stalled item:** the scheduled gate-handoff run reminds on items waiting on a person,
   on a stage label still there after `stall-hours` (its run likely died: a lost runner or
   a cancelled run), and on an agent PR that neither it nor its issue carries a pipeline

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `merge-main` lints the merged workflows that differ from the default branch's, where a
+  textual merge could combine a workflow change already on the branch with the default
+  branch's into something broken; its commit records the merged commit as `Merged-Main`.
+- `apply-patch` says when a patch is already on the branch (it was refused as "doesn't
+  apply"), and refuses one that changes nothing (the commit step failed red).
+- `apply-patch` and `merge-main` name the default branch as `refs/remotes/origin/<branch>`,
+  so a tag named `origin/<branch>` can't stand in for it.
+
 - The starter callers pin `@v0.2.0`: there is no moving `@v0` tag. Pin a release tag
   (or its commit SHA) and read this file before moving to a newer one.
 

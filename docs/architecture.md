@@ -22,7 +22,7 @@
 | `needs-human:clarify` | publish job | a person answers or splits, then re-adds `agent:scoping` |
 | `needs-human:spec-approval` | publish job | a person (admin or maintain) adds `agent:build` |
 | `agent:build` | a person (admin or maintain) | `agent:qa` on the PR, or `needs-human:blocked` |
-| `agent:qa` (PR) | router App, or a person (admin or maintain) | `needs-human:review` and the `agent-qa` status (a pass with every required check green); `agent:revise` (changes needed); or `needs-human:blocked` (the round limit, or a pass with a required check failing, such as `protected-paths` waiting for `allow:risk-2`) |
+| `agent:qa` (PR) | router App, or a person (admin or maintain) | `needs-human:review` and the `agent-qa` status (a pass with every required check green); `agent:revise` (changes needed); or `needs-human:blocked` (the round limit, or a pass while a check only a person can clear fails: `protected-paths` waiting for `allow:risk-2`, or `spec / pin`) |
 | `agent:revise` (PR) | router App only | `agent:qa`, or `needs-human:blocked` |
 | `needs-human:review` (PR) | router App (from anyone else but an admin or maintainer, removed) | a person merges |
 | `apply-patch`, `merge-main` (PR) | a person (admin or maintain) | removed when the push lands or is refused; the person restarts the stage |
@@ -70,7 +70,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 
 | Threat | Control |
 | --- | --- |
-| Injected text in an issue, PR, log or Jira field steers an agent | the scoper, which reads issue comments anyone may write, holds a read-only token and no shell, and writes one file that its publish job commits; the builder isn't given PR comments to read; agents treat text as data; tool allowlists per role; agents can't post or label; outputs are posted by workflows |
+| Injected text in an issue, PR, log or Jira field steers an agent | the scoper, which reads issue comments anyone may write, holds a read-only token and no shell, and writes one file that its publish job commits; the builder isn't given `gh pr view` (it still has `Bash(git:*)` and its build tools, which can run `gh`, so this is a narrower default, not a wall); agents treat text as data; tool allowlists per role; agents can't post or label; outputs are posted by workflows |
 | An agent forges an approval or a verdict | only `github-actions[bot]` records count, and no agent job holds a token that can post as it |
 | A machine account (or a Claude cloud session) approves a spec | `agent:build` counts only from the admin or maintain role (`role_name`); refusals end green with a comment |
 | The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |

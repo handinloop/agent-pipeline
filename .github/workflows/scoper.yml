@@ -166,9 +166,10 @@ jobs:
     if: always() && needs.route.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: agent-branch-agent/issue-${{ github.event.issue.number }}   # shared with build, revise, CI fixer
-      cancel-in-progress: false
+    # No concurrency group: GitHub cancels a queued job when a newer one joins its group, and
+    # a cancelled publish would leave agent:scoping behind with no comment. Its writes are
+    # atomic instead: the branch is created only if missing, and the contents API refuses
+    # an update whose file sha is stale.
     permissions:
       contents: read
       issues: write          # comments as github-actions[bot]
@@ -194,9 +195,12 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
       # The builder App writes the spec and opens the PR, so the PR is the builder's, as the
-      # build stage expects. Its token exists in this job only, which runs no agent code.
+      # build stage expects. Its token exists in this job only, which runs no agent code, and
+      # only when there may be a spec to commit. If it can't be minted, the step below says so.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: builder
+        if: needs.scope.result == 'success'
+        continue-on-error: true
         with:
           client-id: ${{ inputs.builder-app-client-id }}
           private-key: ${{ secrets.BUILDER_APP_PRIVATE_KEY }}
@@ -253,9 +257,10 @@ jobs:
           grep -v '<!-- agent:' "$out/spec.md" > "$RUNNER_TEMP/spec.md" || true
           [ -s "$RUNNER_TEMP/spec.md" ] || block "quiet run: the scoper wrote no spec."
           if has_secret "$RUNNER_TEMP/spec.md"; then block "the spec contains a secret-like string."; fi
+          [ -n "$BUILDER_TOKEN" ] || block "the builder App's token couldn't be minted: check its client ID, private key and installation (docs/setup.md)."
           # The branch, from the default branch if it doesn't exist yet.
           if ! as_builder api "repos/$R/branches/$b" --jq .commit.sha > /dev/null 2>&1; then
-            base=$(gh api "repos/$R/git/ref/heads/$DEFAULT" --jq .object.sha)
+            base=$(gh api "repos/$R/git/ref/heads/$DEFAULT" --jq .object.sha) || block "couldn't read the head of $DEFAULT."
             as_builder api -X POST "repos/$R/git/refs" -f "ref=refs/heads/$b" -f "sha=$base" > /dev/null \
               || block "couldn't create the branch $b."
           fi
@@ -270,10 +275,12 @@ jobs:
           as_builder api -X PUT "repos/$R/contents/$SPEC" --input "$RUNNER_TEMP/put.json" > /dev/null \
             || block "couldn't commit $SPEC to $b (did the branch or the file change while this ran?)."
           # The draft PR, if this repository has none open for the branch (a fork can use the name).
-          pr=$(gh pr list -R "$R" --head "$b" --state open --json number,isCrossRepository \
-            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          # The builder's token: this job's GITHUB_TOKEN has no pull-requests permission.
+          pr=$(as_builder pr list -R "$R" --head "$b" --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty') \
+            || block "couldn't list the pull requests for $b."
           if [ -z "$pr" ]; then
-            title=$(gh issue view "$N" -R "$R" --json title --jq .title)
+            title=$(gh issue view "$N" -R "$R" --json title --jq .title) || block "couldn't read the issue's title."
             as_builder pr create -R "$R" --draft --head "$b" --base "$DEFAULT" \
               --title "Spec: $title" --body "Closes #$N" > /dev/null || block "couldn't open the draft pull request for $b."
           fi

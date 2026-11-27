@@ -33,7 +33,7 @@ publish
 expect "protected-paths: blocked, not revise" '[ "$(labels_added)" = needs-human:blocked ]'
 expect "protected-paths: names the check and allow:risk-2" 'comment | grep -q "\`risk / protected-paths\`.*allow:risk-2"'
 expect "protected-paths: agent-qa failure, saying QA passed" \
-  '[ "$(status_set)" = state=failure ] && grep -q "QA passed; required checks failing" "$CALLS"'
+  '[ "$(status_set)" = state=failure ] && grep -q "QA passed; a required check needs a person" "$CALLS"'
 expect "protected-paths: no passing check named" '! comment | grep -q "ci / test"'
 
 # A pass with spec-pin failing: re-approve.
@@ -41,16 +41,38 @@ new_case; verdict pass; checks '[{"name":"spec / pin","bucket":"fail"}]' 1
 publish
 expect "spec-pin: blocked, re-approve with agent:build" '[ "$(labels_added)" = needs-human:blocked ] && comment | grep -q "\`spec / pin\`.*agent:build"'
 
-# A pass with an ordinary check failing (or cancelled): a person, pointing at the CI fixer.
+# A pass with only an ordinary check failing keeps the revise path (and the CI fixer's):
+# blocking here would silence the fixer, which stays quiet on a blocked PR.
 new_case; verdict pass; checks '[{"name":"ci / test","bucket":"fail"},{"name":"ci / lint","bucket":"cancel"}]' 1
 publish
-expect "other check: blocked, both named" '[ "$(labels_added)" = needs-human:blocked ] && comment | grep -q "\`ci / test\`" && comment | grep -q "\`ci / lint\`"'
-expect "other check: mentions the CI fixer" 'comment | grep -q "CI fixer"'
+expect "ordinary failure: agent:revise, not blocked" '[ "$(labels_added)" = agent:revise ]'
+expect "ordinary failure: agent-qa failure, saying QA passed" '[ "$(status_set)" = state=failure ] && grep -q "QA passed; required checks failing" "$CALLS"'
 
-# The failing checks can't be listed: still a person, and says so.
+# A gated check and an ordinary one: a person, and both named.
+new_case; verdict pass; checks '[{"name":"ci / test","bucket":"fail"},{"name":"risk / protected-paths","bucket":"fail"}]' 1
+publish
+expect "mixed: blocked, both named" '[ "$(labels_added)" = needs-human:blocked ] && comment | grep -q "\`ci / test\`: also failing" && comment | grep -q "\`risk / protected-paths\`"'
+
+# QA asked for again on the same commit: its own earlier agent-qa failure doesn't count.
+new_case; verdict pass
+checks '[{"name":"agent-qa","bucket":"fail"},{"name":"risk / protected-paths","bucket":"pass"},{"name":"ci / test","bucket":"pass"}]' 1
+publish
+expect "re-run, same commit: own agent-qa failure ignored, merge gate" '[ "$(labels_added)" = needs-human:review ] && [ "$(status_set)" = state=success ]'
+
+# A required check still pending at the time limit is stuck, which only a person can clear.
+new_case; verdict pass; checks '[{"name":"risk / protected-paths","bucket":"pending"}]' 8
+CHECKS_WAIT_SECONDS=0 publish
+expect "pending past the limit: a person, named as stuck" '[ "$(labels_added)" = needs-human:blocked ] && comment | grep -q "still pending.*didn.t finish"'
+
+# Names that only look like the gated checks don't count as them.
+new_case; verdict pass; checks '[{"name":"lint / spec-pinning","bucket":"fail"},{"name":"docs / protected-paths-doc","bucket":"fail"}]' 1
+publish
+expect "look-alike names: not gated, revise" '[ "$(labels_added)" = agent:revise ]'
+
+# The checks can't be read at all: never the merge gate.
 new_case; verdict pass; fx "pr_checks" 'not json'; fx_exit "pr_checks" 1
 publish
-expect "unlisted: blocked, says it couldn't list them" '[ "$(labels_added)" = needs-human:blocked ] && comment | grep -q "couldn.t be listed"'
+expect "unreadable checks: not the merge gate" '[ "$(labels_added)" = agent:revise ] && [ "$(status_set)" = state=failure ]'
 
 # Changes needed, under the round limit: back to the builder, whatever CI says.
 new_case; verdict "changes needed"; checks '[{"name":"risk / protected-paths","bucket":"fail"}]' 1

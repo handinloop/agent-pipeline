@@ -6,9 +6,9 @@
 # writes a verdict file. The publish job (no agent code) posts the verdict as
 # github-actions[bot], sets the `agent-qa` commit status on the reviewed commit (make it
 # a required check), and routes: needs-human:review (a pass, with every required check
-# green), agent:revise (changes needed), or needs-human:blocked (the round limit, a run
-# that stopped, or a pass with a required check failing, which may be a person's call:
-# protected-paths and spec-pin are).
+# green), agent:revise (changes needed, or a pass with an ordinary check failing), or
+# needs-human:blocked (the round limit, a run that stopped, or a pass with a check only a
+# person can clear failing: protected-paths waiting for allow:risk-2, or spec / pin).
 name: qa
 
 on:
@@ -262,10 +262,25 @@ jobs:
           [ -s "$out/verdict.md" ] || block "quiet run: no verdict written."
           has_secret "$out/verdict.md" && block "the verdict contained a secret-like string, so it was withheld."
           { echo '<!-- agent:qa v1 -->'; grep -v '<!-- agent:' "$out/verdict.md" || true; } | gh pr comment "$PR" -R "$R" --body-file -
-          # Required checks only: this workflow's own jobs are PR checks too.
-          if gh pr checks "$PR" -R "$R" --required --watch --fail-fast > /dev/null 2> "$RUNNER_TEMP/checks.err"; then ci=pass
-          elif grep -qi "no required checks" "$RUNNER_TEMP/checks.err"; then ci=pass
-          else ci=fail; fi
+          # The required checks, polled until none is pending, leaving out agent-qa itself: on a
+          # re-run for the same commit, its earlier failure (set by this job) would otherwise
+          # count, and as pending it would never finish. Required checks only: this workflow's
+          # own jobs are PR checks too.
+          wait=${CHECKS_WAIT_SECONDS:-1500}; start=$SECONDS; failed=""; ci=""
+          while [ -z "$ci" ]; do
+            if json=$(gh pr checks "$PR" -R "$R" --required --json name,bucket 2> "$RUNNER_TEMP/checks.err"); then :; fi
+            if grep -qi "no required checks" "$RUNNER_TEMP/checks.err"; then ci=pass; break; fi
+            if ! rows=$(jq -c '[.[] | select(.name != "agent-qa")]' <<< "$json" 2> /dev/null); then
+              ci=fail; echo "::warning::couldn't read the required checks: $(head -c 300 "$RUNNER_TEMP/checks.err")"; break
+            fi
+            failed=$(jq -r '.[] | select(.bucket == "fail" or .bucket == "cancel") | .name' <<< "$rows")
+            if [ -n "$failed" ]; then ci=fail
+            elif jq -e 'any(.[]; .bucket == "pending")' <<< "$rows" > /dev/null; then
+              if [ $((SECONDS - start)) -ge "$wait" ]; then
+                ci=fail; failed=$(jq -r '.[] | select(.bucket == "pending") | "\(.name) (still pending)"' <<< "$rows")
+              else sleep 20; fi
+            else ci=pass; fi
+          done
           verdict=changes; if grep -q '^\*\*Verdict:\*\* pass' "$out/verdict.md"; then verdict=pass; fi
           label --remove-label agent:qa
           if [ "$verdict" = pass ] && [ "$ci" = pass ]; then
@@ -273,33 +288,30 @@ jobs:
             label --add-label needs-human:review
             exit 0
           fi
-          if [ "$verdict" = pass ]; then
-            # QA found nothing for the builder to fix, but a required check failed. Some of
-            # those are a person's call (protected-paths waits for allow:risk-2; spec-pin, for a
-            # new approval), so a revise round would only push nothing: a person takes it.
-            failed=$(gh pr checks "$PR" -R "$R" --required --json name,bucket \
-              --jq '.[] | select(.bucket == "fail" or .bucket == "cancel") | .name' 2> /dev/null || true)
+          # A check only a person can clear: protected-paths waits for allow:risk-2, spec / pin
+          # for a new approval, and a check still pending at the limit is stuck, not wrong. With
+          # QA passing, a revise round would have nothing to fix, so a person takes it. Any
+          # other failure keeps the revise path below, and the CI fixer's.
+          gated=$(grep -E '(^|/ )protected-paths$|(^|/ )pin$| \(still pending\)$' <<< "$failed" || true)
+          if [ "$verdict" = pass ] && [ -n "$gated" ]; then
             # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
             {
-              echo '<!-- agent:escalation v1 --> **QA stopped:** QA passed against the approved spec, but required checks failed, so this goes to a person rather than back to the builder.'
-              if [ -z "$failed" ]; then
-                echo; echo "The failing checks couldn't be listed: see the pull request's checks."
-              else
-                echo
-                while IFS= read -r c; do
-                  [ -n "$c" ] || continue
-                  name=$(jq -Rr '([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t' <<< "$c")
-                  case "$c" in
-                    *protected-paths*) echo "- $name: the PR changes protected paths. If that's intended, an admin or maintainer adds \`allow:risk-2\` to the issue and re-runs the check." ;;
-                    *spec*pin*) echo "- $name: the spec changed after it was approved. Read it, then approve it again by removing and re-adding \`agent:build\`, or revert the change." ;;
-                    *) echo "- $name: read its log; the CI fixer may already be on it." ;;
-                  esac
-                done <<< "$failed"
-              fi
+              echo '<!-- agent:escalation v1 --> **QA stopped:** QA passed against the approved spec, but a required check that only a person can clear failed, so this goes to a person rather than back to the builder.'
+              echo
+              while IFS= read -r c; do
+                [ -n "$c" ] || continue
+                name=$(jq -Rr '([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t' <<< "$c")
+                case "$c" in
+                  *" (still pending)") echo "- $name: didn't finish within QA's wait. Check whether it's stuck, re-run it if so." ;;
+                  *protected-paths) echo "- $name: the PR changes protected paths. If that's intended, an admin or maintainer adds \`allow:risk-2\` to the issue and re-runs the check." ;;
+                  *pin) echo "- $name: the spec changed after it was approved. Read it, then approve it again by removing and re-adding \`agent:build\`, or revert the change." ;;
+                  *) echo "- $name: also failing; read its log." ;;
+                esac
+              done <<< "$failed"
               echo; echo 'Then remove `needs-human:blocked` and add `agent:qa` to this pull request (admin or maintain role) for QA to run again.'
               echo "Run: $run_url"
             } | gh pr comment "$PR" -R "$R" --body-file -
-            status failure "QA passed; required checks failing"
+            status failure "QA passed; a required check needs a person"
             label --add-label needs-human:blocked
             exit 0
           fi
@@ -318,6 +330,7 @@ jobs:
               | gh pr comment "$PR" -R "$R" --body-file -
             label --add-label needs-human:blocked
           else
-            status failure "QA: changes needed"
+            if [ "$verdict" = pass ]; then status failure "QA passed; required checks failing"
+            else status failure "QA: changes needed"; fi
             label --add-label agent:revise
           fi

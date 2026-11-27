@@ -88,6 +88,23 @@ new_case; spec 120 none; fx "pr_list" '[{"number":3,"isCrossRepository":true}]'
 publish
 expect "fork PR: our own draft PR is opened" '[ -n "$(calls_with create)" ]'
 
+# The builder App's token couldn't be minted: blocked, saying so, nothing written.
+new_case; spec 120 none; fx "pr_list" '[]'
+BUILDER_TOKEN='' publish
+expect "no builder token: blocked, names the App" 'grep -q "builder App.s token couldn.t be minted" "$CALLS" && ! grep -q "git/refs\|\"PUT\"" "$CALLS"'
+
+# Each write that GitHub refuses ends at a person, with the issue off agent:scoping.
+for w in 'repos/o/r/git/refs' 'repos/o/r/contents/' '^pr create'; do
+  new_case; spec 120 none; fx "pr_list" '[]'
+  GH_FAIL_WRITES=$w publish
+  expect "refused write ($w): blocked, green" '[ "$rc" = 0 ] && grep -q needs-human:blocked "$CALLS" && ! grep -q needs-human:spec-approval "$CALLS"'
+done
+
+# The pull requests can't be listed: blocked, not a red run that leaves agent:scoping.
+new_case; spec 120 none
+publish
+expect "pr list unreadable: blocked, green" '[ "$rc" = 0 ] && grep -q "couldn.t list the pull requests" "$CALLS"'
+
 # The agent job failed: the reason, and nothing written.
 new_case; spec 120 none
 publish failure

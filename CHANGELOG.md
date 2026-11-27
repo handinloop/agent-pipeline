@@ -9,11 +9,16 @@
   commit is the App's) and opens the draft PR. A re-scope gets the earlier spec as an
   input, and an unchanged spec is a quiet run.
 - **The builder no longer has `gh pr view`** (#4), which would let it read PR comments
-  anyone may write. It updates its PR with `gh pr edit agent/issue-<n>`.
-- **A QA pass with a failing required check stops at a person** (#5), instead of starting a
-  revise round with nothing to fix. The comment names each failing check and what clears
-  it (`allow:risk-2` for `protected-paths`, a new approval for `spec / pin`), and `agent-qa`
-  is set to failure. A `changes needed` verdict still goes to `agent:revise`.
+  anyone may write. It updates its PR with `gh pr edit agent/issue-<n>`. This narrows the
+  default only: `Bash(git:*)` and the build tools can still run `gh`.
+- **A QA pass with `protected-paths` or `spec / pin` failing stops at a person** (#5),
+  instead of starting a revise round with nothing to fix. The comment names each failing
+  check and what clears it (`allow:risk-2` for `protected-paths`, a new approval for
+  `spec / pin`), and `agent-qa` is set to failure. Other failing checks, and a `changes
+  needed` verdict, still go to `agent:revise`.
+- **QA polls the required checks itself, leaving out `agent-qa`**, instead of
+  `gh pr checks --watch`. A QA run asked for again on the same commit no longer counts its
+  own earlier `agent-qa` failure, and a check still pending after 25 minutes counts as failed.
 - The starter callers pin `@v0.2.0`: there is no moving `@v0` tag. Pin a release tag
   (or its commit SHA) and read this file before moving to a newer one.
 

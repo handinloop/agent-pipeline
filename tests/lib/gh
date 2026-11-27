@@ -7,7 +7,9 @@ the subcommand (`pr_list`, `issue_view`, ...), with every character outside
 <key>.exit beside it holds the exit code to answer with (gh pr checks exits non-zero
 when a check failed). Every write (an `api` call with a method other than GET or with
 fields, and `edit`, `comment`, `ready`, `close`, `create`) is appended to $GH_CALLS as one
-JSON line: {"args": [...], "stdin": "..."}. --jq is applied with the real jq.
+JSON line: {"args": [...], "stdin": "..."}. A write whose arguments, joined by spaces,
+match the regular expression in $GH_FAIL_WRITES is logged and then fails. --jq is
+applied with the real jq.
 """
 import json
 import os
@@ -32,6 +34,10 @@ def log():
     stdin = "" if sys.stdin.isatty() else sys.stdin.read()
     with open(os.environ["GH_CALLS"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"args": sys.argv[1:], "stdin": stdin}) + "\n")
+    pattern = os.environ.get("GH_FAIL_WRITES", "")
+    if pattern and re.search(pattern, " ".join(sys.argv[1:])):
+        sys.stderr.write("gh: refused (HTTP 422)\n")
+        sys.exit(1)
 
 
 def answer(key):

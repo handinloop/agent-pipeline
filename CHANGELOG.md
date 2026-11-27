@@ -18,7 +18,15 @@
   needed` verdict, still go to `agent:revise`.
 - **QA polls the required checks itself, leaving out `agent-qa`**, instead of
   `gh pr checks --watch`. A QA run asked for again on the same commit no longer counts its
-  own earlier `agent-qa` failure, and a check still pending after 25 minutes counts as failed.
+  own earlier `agent-qa` failure. A check still pending after 25 minutes counts as stuck, and
+  goes to a person like a failing `protected-paths`.
+- `merge-main` lints the merged workflows that differ from the default branch's, where a
+  textual merge could combine a workflow change already on the branch with the default
+  branch's into something broken; its commit records the merged commit as `Merged-Main`.
+- `apply-patch` says when a patch is already on the branch (it was refused as "doesn't
+  apply"), and refuses one that changes nothing (the commit step failed red).
+- `apply-patch` and `merge-main` name the default branch as `refs/remotes/origin/<branch>`,
+  so a tag named `origin/<branch>` can't stand in for it.
 - The starter callers pin `@v0.2.0`: there is no moving `@v0` tag. Pin a release tag
   (or its commit SHA) and read this file before moving to a newer one.
 

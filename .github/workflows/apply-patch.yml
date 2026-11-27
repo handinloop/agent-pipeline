@@ -33,7 +33,7 @@ on:
         type: string
         default: agent-push
       actionlint-version:
-        description: 'actionlint version to check a patch''s workflow files with before pushing (linux amd64 release). Empty to skip.'
+        description: 'actionlint version to check the patched or merged workflow files with before pushing (linux amd64 release). Empty to skip.'
         type: string
         default: "1.7.12"
       actionlint-sha256:
@@ -177,24 +177,35 @@ jobs:
           set -euo pipefail
           W="$RUNNER_TEMP/apply-patch"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
-          g() { git -c core.hooksPath=/dev/null -c merge.renormalize=false -c user.name=apply-patch -c user.email=apply-patch@localhost "$@"; }
+          g() { git -c core.hooksPath=/dev/null -c merge.renormalize=false -c rerere.enabled=false -c user.name=apply-patch -c user.email=apply-patch@localhost "$@"; }
           git rev-parse HEAD > "$W/head"
           # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
           if [ "$MODE" = apply-patch ]; then
-            g apply --index --whitespace=nowarn "$W/patch.diff" 2> "$W/err" \
-              || refuse "the patch doesn't apply to the branch's head \`$(head -c 12 "$W/head")\`. The builder may have pushed since: ask for a new build, or apply it by hand."
+            # Forward first: a hunk may match at an offset, so a patch whose result already
+            # appears elsewhere in the file also applies in reverse. Reverse only explains a
+            # failure, and only when every hunk reverses exactly where the patch says: no offset
+            # or fuzz, or a branch that moved could read as "already there" with the change missing.
+            if ! g apply --index --whitespace=nowarn "$W/patch.diff" 2> "$W/err"; then
+              if g apply --reverse --check -v "$W/patch.diff" > "$W/reverse" 2>&1 \
+                 && ! grep -qiE 'offset|fuzz' "$W/reverse"; then
+                refuse "the patch is already on \`$BRANCH\`: nothing to land."
+              fi
+              refuse "the patch doesn't apply to the branch's head \`$(head -c 12 "$W/head")\`. The builder may have pushed since: ask for a new build, or apply it by hand."
+            fi
             bad=$(git diff --cached --name-only | grep -v '^\.github/workflows/' || true)
             [ -z "$bad" ] || refuse "applying the patch staged files outside \`.github/workflows/\`."
+            ! git diff --cached --quiet || refuse "the patch changes nothing on \`$BRANCH\`."
           else
-            if git merge-base --is-ancestor "origin/$DEFAULT" HEAD; then
+            git rev-parse "refs/remotes/origin/$DEFAULT" > "$W/main"   # the commit merged, for the Merged-Main trailer
+            if git merge-base --is-ancestor "refs/remotes/origin/$DEFAULT" HEAD; then
               refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
             fi
             # A branch's own merge attribute (merge=union, merge=ours) would decide conflicts
             # this is meant to refuse.
-            if git diff "origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
+            if git diff "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
               refuse "\`$BRANCH\` changes a \`merge\` attribute in \`.gitattributes\`, which could resolve conflicts silently. Merge it by hand and push."
             fi
-            if ! g merge --no-ff --no-commit "origin/$DEFAULT" > "$W/err" 2>&1; then
+            if ! g merge --no-ff --no-commit "refs/remotes/origin/$DEFAULT" > "$W/err" 2>&1; then
               conflicts=$(git diff --name-only --diff-filter=U | head -n 20 | jq -Rrs '
                 def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t;
                 split("\n") | map(select(. != "") | code) | join(", ")')
@@ -214,9 +225,13 @@ jobs:
           set -euo pipefail
           W="$RUNNER_TEMP/apply-patch"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
-          # merge-main brings in the default branch's own workflows, which are the default branch's to lint.
-          if [ "$MODE" != apply-patch ] || [ -z "$VERSION" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          mapfile -t files < <(git diff --cached --name-only --diff-filter=d -- .github/workflows/)
+          if [ -z "$VERSION" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # apply-patch: the workflows the patch changed. merge-main: the merged workflows that
+          # differ from the default branch's, where a textual merge could have combined the
+          # branch's own workflow changes with the default branch's into something broken.
+          base=HEAD; [ "$MODE" = apply-patch ] || base="refs/remotes/origin/$DEFAULT"
+          # NUL-separated and unquoted, so an unusual file name reaches actionlint as itself.
+          mapfile -d '' -t files < <(git -c core.quotePath=false diff -z --cached --name-only --diff-filter=d "$base" -- .github/workflows/)
           if [ "${#files[@]}" = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           # The release tarball, checked against a pinned sha256: this job later holds the
           # pusher token, so nothing it runs is fetched unpinned. (ACTIONLINT_BIN: tests only.)
@@ -232,7 +247,14 @@ jobs:
           if ! "$bin" -no-color -config-file "$RUNNER_TEMP/actionlint.yaml" "${files[@]}" > "$W/lint" 2>&1; then
             n=$(grep -oE '`+' "$W/lint" | awk '{ if (length > m) m = length } END { print m + 0 }' || true)
             f=$(printf '%*s' $(( n >= 3 ? n + 1 : 3 )) '' | tr ' ' '`')
-            refuse "$(printf 'actionlint %s finds problems in the patched workflows:\n%s\n%s\n%s' "$VERSION" "$f" "$(head -n 50 "$W/lint")" "$f")"
+            if [ "$MODE" = apply-patch ]; then
+              what=patched; next="Ask for a new build, or fix the diff and apply it by hand."
+            else
+              # Every workflow that differs from the default branch is linted, so a finding may
+              # be in the branch's own earlier change, not something the merge made.
+              what=merged; next="A finding may be in the branch's own workflow change rather than the merge: fix it on the branch (apply-patch, or by hand), then add merge-main again, or merge by hand."
+            fi
+            refuse "$(printf 'actionlint %s finds problems in the %s workflows:\n%s\n%s\n%s\n%s' "$VERSION" "$what" "$f" "$(head -n 50 "$W/lint")" "$f" "$next")"
           fi
           echo "ok=true" >> "$GITHUB_OUTPUT"
       # The token exists only from here, once every check has passed.
@@ -263,8 +285,8 @@ jobs:
             printf 'Apply the workflow changes proposed on #%s (apply-patch)\n\nPatch-SHA256: %s\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
               "$PR" "$(cat "$W/sha")" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
           else
-            printf 'Merge %s into %s (merge-main)\n\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
-              "$DEFAULT" "$BRANCH" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
+            printf 'Merge %s into %s (merge-main)\n\nMerged-Main: %s\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
+              "$DEFAULT" "$BRANCH" "$(cat "$W/main")" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
           fi
           # Identity through the environment, which overrides any config or inherited variable.
           GIT_AUTHOR_NAME="${SLUG}[bot]" GIT_AUTHOR_EMAIL="$bot_id+${SLUG}[bot]@users.noreply.github.com" \

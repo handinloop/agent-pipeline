@@ -4,6 +4,7 @@
 # tests/lib/gh standing in for the gh CLI. Source this file.
 #   new_case                     a fresh $T (RUNNER_TEMP), $FX (fixtures) and $CALLS
 #   fx <key> <json>              a fixture for tests/lib/gh (key: API path or `pr_list`)
+#   fx_exit <key> <code>         the exit code tests/lib/gh answers that key with
 #   run_step <workflow> <step> [dir]  runs the step in $T/work[/dir] with GITHUB_* set; exit code in $rc
 #   writes                       the logged writes, one JSON object per line
 #   expect <description> <cond>  record a failure unless the bash condition holds
@@ -16,6 +17,7 @@ new_case() {
   ln -s "$lib/gh" "$T/bin/gh"
 }
 fx() { printf '%s' "$2" > "$FX/$(printf '%s' "$1" | sed 's/[^A-Za-z0-9._-]/_/g').json"; }
+fx_exit() { printf "%s" "$2" > "$FX/$(printf "%s" "$1" | sed "s/[^A-Za-z0-9._-]/_/g").exit"; }
 run_step() {
   python3 "$lib/step.py" "$root/$1" "$2" > "$T/step.sh" || { fail=1; rc=99; return; }
   set +e

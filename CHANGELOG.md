@@ -2,8 +2,24 @@
 
 ## Unreleased
 
+- **The scoper's agent holds no write token and no shell** (#4). It reads the issue, whose
+  comments anyone may write, so it now gets a read-only `GITHUB_TOKEN`, no Bash, and one
+  output file, `.agent-out/spec.md`. The publish job, which runs no agent code, commits the
+  spec to `agent/issue-<n>` with the builder App token (through the contents API, so the
+  commit is the App's) and opens the draft PR. A re-scope gets the earlier spec as an
+  input, and an unchanged spec is a quiet run.
+- **The builder no longer has `gh pr view`** (#4), which would let it read PR comments
+  anyone may write. It updates its PR with `gh pr edit agent/issue-<n>`.
+- **A QA pass with a failing required check stops at a person** (#5), instead of starting a
+  revise round with nothing to fix. The comment names each failing check and what clears
+  it (`allow:risk-2` for `protected-paths`, a new approval for `spec / pin`), and `agent-qa`
+  is set to failure. A `changes needed` verdict still goes to `agent:revise`.
 - The starter callers pin `@v0.2.0`: there is no moving `@v0` tag. Pin a release tag
   (or its commit SHA) and read this file before moving to a newer one.
+
+**Upgrading callers:** replace your `.claude/agents/scoper.md` with the starter's. The old
+one tells the scoper to read the issue with `gh` and push a branch, which it can no longer
+do. The caller workflows need no change.
 
 ## 0.2.0
 

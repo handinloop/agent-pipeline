@@ -139,6 +139,7 @@ Run each of these on a test issue and check the result:
 | Edit the spec file on the branch after approval | `spec / pin` fails and the issue gets `needs-human:blocked` |
 | Ask the builder for a change under `.github/workflows/` | GitHub refuses the push; the run stops with the diff in its escalation comment |
 | Change a risk:2 file through a shell command, not an edit | `risk / protected-paths` fails; it passes once an admin or maintainer adds `allow:risk-2` and the check is re-run |
+| Let QA pass on an agent PR whose `risk / protected-paths` is failing | `needs-human:blocked` with a comment naming the check, not `agent:revise` |
 | Move a protected file to an unprotected folder | `risk / protected-paths` still fails (renames are checked by their old path) |
 | Add `allow:risk-2` from an account with only write access | ignored by the check and the builder |
 | Retarget an agent PR to another branch | `risk / protected-paths` fails: agent PRs must target the default branch |
@@ -167,6 +168,11 @@ Run each of these on a test issue and check the result:
   if the last person to add it has the admin or maintain role, and it is removed
   automatically when the PR merges.
 - **Ask for QA again:** an admin or maintainer adds `agent:qa` to the PR.
+- **QA passed but a required check failed:** the PR is `needs-human:blocked`, and QA's
+  comment names each failing check. For `risk / protected-paths`, add `allow:risk-2` to the
+  issue if the change is intended and re-run the check; for `spec / pin`, read the spec and
+  approve it again (remove and re-add `agent:build`). Then remove `needs-human:blocked` and
+  add `agent:qa`. These don't go back to the builder, which has nothing to fix.
 - **Apply a workflow change the builder proposed:** read the diff in the "Workflow changes
   for a person to push" comment on the PR. To land it, add `apply-patch` to the PR (admin
   or maintain role); it applies exactly that diff, lints it with actionlint and pushes it,

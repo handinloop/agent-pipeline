@@ -22,7 +22,7 @@
 | `needs-human:clarify` | publish job | a person answers or splits, then re-adds `agent:scoping` |
 | `needs-human:spec-approval` | publish job | a person (admin or maintain) adds `agent:build` |
 | `agent:build` | a person (admin or maintain) | `agent:qa` on the PR, or `needs-human:blocked` |
-| `agent:qa` (PR) | router App, or a person (admin or maintain) | `needs-human:review` and the `agent-qa` status, `agent:revise` or `needs-human:blocked` |
+| `agent:qa` (PR) | router App, or a person (admin or maintain) | `needs-human:review` and the `agent-qa` status (a pass with every required check green); `agent:revise` (changes needed); or `needs-human:blocked` (the round limit, or a pass with a required check failing, such as `protected-paths` waiting for `allow:risk-2`) |
 | `agent:revise` (PR) | router App only | `agent:qa`, or `needs-human:blocked` |
 | `needs-human:review` (PR) | router App (from anyone else but an admin or maintainer, removed) | a person merges |
 | `apply-patch`, `merge-main` (PR) | a person (admin or maintain) | removed when the push lands or is refused; the person restarts the stage |
@@ -32,10 +32,11 @@
 ## Three jobs per agent workflow
 
 ```
-route (no agent code)          agent                              publish (no agent code)
-- who asked, which role        - builder App token (code writers)  - reads .agent-out/ as data
-- records approvals            - or read-only GITHUB_TOKEN (QA)     - posts as github-actions[bot]
-- pins inputs to files         - writes .agent-out/                 - moves labels as the router App
+route (no agent code)          agent                                publish (no agent code)
+- who asked, which role        - builder App token (builder, fixer)  - reads .agent-out/ as data
+- records approvals            - or read-only GITHUB_TOKEN, no shell - posts as github-actions[bot]
+- pins inputs to files           (scoper, QA)                         - moves labels as the router App
+                               - writes .agent-out/                  - commits the scoper's spec
 ```
 
 Trusted steps never share a job with the agent: an agent can write `$GITHUB_ENV` or
@@ -49,7 +50,7 @@ adding its own.
 | --- | --- | --- | --- |
 | `github-actions[bot]` | route and publish jobs | per job, at most issues/pull-requests write | the only author whose marker comments routing reads |
 | Router App | route and publish jobs | Issues, Pull requests | labels that start the next workflow (`agent:qa`, `agent:revise`) |
-| Builder App | scoper, builder, CI fixer agent jobs | Contents, Pull requests (no Issues, no Workflows) | nothing |
+| Builder App | builder and CI fixer agent jobs; the scoper's publish job, which commits the spec and opens the draft PR | Contents, Pull requests (no Issues, no Workflows) | nothing |
 | Pusher App (optional) | the apply-patch job only, after every check, from an environment limited to the default branch | Contents, Workflows | nothing: it pushes what an admin or maintainer labelled |
 
 Labels applied with `GITHUB_TOKEN` don't start other workflows, which is why the
@@ -69,7 +70,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 
 | Threat | Control |
 | --- | --- |
-| Injected text in an issue, PR, log or Jira field steers an agent | agents treat it as data; tool allowlists per role; agents can't post or label; outputs are posted by workflows |
+| Injected text in an issue, PR, log or Jira field steers an agent | the scoper, which reads issue comments anyone may write, holds a read-only token and no shell, and writes one file that its publish job commits; the builder isn't given PR comments to read; agents treat text as data; tool allowlists per role; agents can't post or label; outputs are posted by workflows |
 | An agent forges an approval or a verdict | only `github-actions[bot]` records count, and no agent job holds a token that can post as it |
 | A machine account (or a Claude cloud session) approves a spec | `agent:build` counts only from the admin or maintain role (`role_name`); refusals end green with a comment |
 | The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |

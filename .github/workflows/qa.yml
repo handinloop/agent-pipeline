@@ -5,7 +5,10 @@
 # as files outside its working directory, checks it against the spec as approved, and
 # writes a verdict file. The publish job (no agent code) posts the verdict as
 # github-actions[bot], sets the `agent-qa` commit status on the reviewed commit (make it
-# a required check), and routes: needs-human:review, agent:revise, or needs-human:blocked.
+# a required check), and routes: needs-human:review (a pass, with every required check
+# green), agent:revise (changes needed), or needs-human:blocked (the round limit, a run
+# that stopped, or a pass with a required check failing, which may be a person's call:
+# protected-paths and spec-pin are).
 name: qa
 
 on:
@@ -263,6 +266,43 @@ jobs:
           if gh pr checks "$PR" -R "$R" --required --watch --fail-fast > /dev/null 2> "$RUNNER_TEMP/checks.err"; then ci=pass
           elif grep -qi "no required checks" "$RUNNER_TEMP/checks.err"; then ci=pass
           else ci=fail; fi
+          verdict=changes; if grep -q '^\*\*Verdict:\*\* pass' "$out/verdict.md"; then verdict=pass; fi
+          label --remove-label agent:qa
+          if [ "$verdict" = pass ] && [ "$ci" = pass ]; then
+            status success "QA passed against the approved spec"
+            label --add-label needs-human:review
+            exit 0
+          fi
+          if [ "$verdict" = pass ]; then
+            # QA found nothing for the builder to fix, but a required check failed. Some of
+            # those are a person's call (protected-paths waits for allow:risk-2; spec-pin, for a
+            # new approval), so a revise round would only push nothing: a person takes it.
+            failed=$(gh pr checks "$PR" -R "$R" --required --json name,bucket \
+              --jq '.[] | select(.bucket == "fail" or .bucket == "cancel") | .name' 2> /dev/null || true)
+            # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+            {
+              echo '<!-- agent:escalation v1 --> **QA stopped:** QA passed against the approved spec, but required checks failed, so this goes to a person rather than back to the builder.'
+              if [ -z "$failed" ]; then
+                echo; echo "The failing checks couldn't be listed: see the pull request's checks."
+              else
+                echo
+                while IFS= read -r c; do
+                  [ -n "$c" ] || continue
+                  name=$(jq -Rr '([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t' <<< "$c")
+                  case "$c" in
+                    *protected-paths*) echo "- $name: the PR changes protected paths. If that's intended, an admin or maintainer adds \`allow:risk-2\` to the issue and re-runs the check." ;;
+                    *spec*pin*) echo "- $name: the spec changed after it was approved. Read it, then approve it again by removing and re-adding \`agent:build\`, or revert the change." ;;
+                    *) echo "- $name: read its log; the CI fixer may already be on it." ;;
+                  esac
+                done <<< "$failed"
+              fi
+              echo; echo 'Then remove `needs-human:blocked` and add `agent:qa` to this pull request (admin or maintain role) for QA to run again.'
+              echo "Run: $run_url"
+            } | gh pr comment "$PR" -R "$R" --body-file -
+            status failure "QA passed; required checks failing"
+            label --add-label needs-human:blocked
+            exit 0
+          fi
           # Rounds = agent:qa labels the router applied since the last Agent-Fix-Reset by an
           # admin or maintainer. Label events can't be edited, unlike comments.
           reset=1970-01-01T00:00:00Z
@@ -272,11 +312,7 @@ jobs:
           done
           rounds=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" \
             | jq -s --arg bot "$ROUTER_BOT" --arg t "$reset" 'add // [] | map(select(.event == "labeled" and .label.name == "agent:qa" and .actor.login == $bot and .created_at > $t)) | length')
-          label --remove-label agent:qa
-          if [ "$ci" = pass ] && grep -q '^\*\*Verdict:\*\* pass' "$out/verdict.md"; then
-            status success "QA passed against the approved spec"
-            label --add-label needs-human:review
-          elif [ "$rounds" -ge "$MAX_ROUNDS" ]; then
+          if [ "$rounds" -ge "$MAX_ROUNDS" ]; then
             status failure "QA: changes needed, round limit reached"
             echo "<!-- agent:escalation v1 --> **QA stopped:** $rounds QA rounds without a pass (CI: $ci). A person takes it from here." \
               | gh pr comment "$PR" -R "$R" --body-file -

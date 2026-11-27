@@ -45,8 +45,9 @@ Details, the threat model and what is left over: [docs/architecture.md](docs/arc
 | `ci-fixer.yml` | CI failing on an `agent/issue-*` branch | one fix per run, at most 3, then a person |
 | `risk-tier.yml` | every PR | `risk:0/1/2` and `size:large` labels; the required `protected-paths` check |
 | `spec-pin.yml` | every PR | required check: the spec can't change after approval |
-| `gate-handoff.yml` | `needs-human:*` labels, and a schedule | assigns the gate's owner, posts the next step, reminds after 48 h |
+| `gate-handoff.yml` | `needs-human:*` labels, and a schedule | assigns the gate's owner, posts the next step (with the PR's size and protected paths at the merge gate), reminds on stalled items after 48 h |
 | `cleanup.yml` | an agent PR merging | removes the `allow:risk-2` override |
+| `apply-patch.yml` | `apply-patch` or `merge-main` on an agent PR (admin/maintain) | lands the builder's proposed workflow change, or merges the default branch in, with a separate pusher App (optional) |
 | `jira-scoper.yml` | Jira Automation (`repository_dispatch`) | the Jira variant of scoping ([docs/jira.md](docs/jira.md)) |
 
 `starter/` holds what goes into your repository: the caller workflows, the agents'

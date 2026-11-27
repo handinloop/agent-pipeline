@@ -226,6 +226,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      actions: read         # the agent job, to tell a lost runner or a timeout from a failure
+      checks: read          # GitHub's annotations on it
     env:
       PR: ${{ needs.route.outputs.pr }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
@@ -259,8 +261,27 @@ jobs:
             if [ -f "$f" ] && has_secret "$f"; then echo "[withheld: it contained a secret-like string]" > "$f"; fi
           done
           now=$(gh api "repos/$R/branches/$BRANCH" --jq .commit.sha 2>/dev/null || echo none)
+          stage="CI fixer"
+          # Why the agent job stopped, from GitHub's annotations on it: a lost runner (a spot
+          # reclaim, a VM out of memory) keeps no log, and a timeout isn't the agent's error.
+          cause() {
+            gh api --paginate "repos/$R/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              | jq -rs --arg j "$1" '[.[].jobs[]] | map(select(.name == $j or (.name | endswith(" / " + $j)))) | .[].id' \
+              | while read -r id; do gh api "repos/$R/check-runs/$id/annotations" --jq '.[].message'; done \
+              | grep -m1 -iE 'lost communication with the server|received a shutdown signal|exceeded the maximum execution time' || true; }
+          ended() { # $1 the job's key, $2 its result: one sentence for the escalation
+            local a
+            if [ "$2" = failure ] || [ "$2" = cancelled ]; then a=$(cause "$1"); else a=""; fi
+            # A cancel can carry "received a shutdown signal" too: only a failure is a lost runner.
+            if [ "$2" = cancelled ] && [[ "$a" != *"maximum execution time"* ]]; then a=""; fi
+            a=$(printf '%s' "$a" | tr -s '\n\t' '  ' | cut -c1-300)
+            case "$a" in
+              "") echo "the $stage run ended: $2. Read the run's log." ;;
+              *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Work it pushed is on the branch; restart it, or raise timeout-minutes if it needs longer." ;;
+              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing. Work it pushed is on the branch; restart the stage." ;;
+            esac; }
           why=""
-          if [ "$RESULT" != success ]; then why="the fix run ended: $RESULT."
+          if [ "$RESULT" != success ]; then why=$(ended fix "$RESULT")
           elif [ -s "$out/escalation.md" ]; then why="the CI fixer has a question."
           elif [ "$now" = none ]; then why="the branch $BRANCH is gone."
           elif [ "$now" = "$HEAD_BEFORE" ]; then why="quiet run: the CI fixer pushed nothing."; fi

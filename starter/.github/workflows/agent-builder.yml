@@ -11,6 +11,7 @@ permissions:
   issues: write
   pull-requests: write
   actions: read
+  checks: read                   # publish tells a lost runner or a timeout from a failure
 jobs:
   builder:
     if: github.event.label.name == 'agent:build' || github.event.label.name == 'agent:revise'

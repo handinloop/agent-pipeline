@@ -10,6 +10,7 @@ permissions:
   issues: write
   pull-requests: write
   actions: read
+  checks: read
 jobs:
   ci-fixer:
     uses: handinloop/agent-pipeline/.github/workflows/ci-fixer.yml@v0

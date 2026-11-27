@@ -242,11 +242,13 @@ jobs:
           ended() { # $1 the job's key, $2 its result: one sentence for the escalation
             local a
             if [ "$2" = failure ] || [ "$2" = cancelled ]; then a=$(cause "$1"); else a=""; fi
+            # A cancel can carry "received a shutdown signal" too: only a failure is a lost runner.
+            if [ "$2" = cancelled ] && [[ "$a" != *"maximum execution time"* ]]; then a=""; fi
             a=$(printf '%s' "$a" | tr -s '\n\t' '  ' | cut -c1-300)
             case "$a" in
               "") echo "the $stage run ended: $2. Read the run's log." ;;
-              *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Work it pushed is on the branch; restart it, or raise timeout-minutes if it needs longer." ;;
-              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing: work it pushed is on the branch, so restart the stage." ;;
+              *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Restart it, or raise timeout-minutes if it needs longer." ;;
+              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing. Restart the stage." ;;
             esac; }
           block() {
             status failure "QA stopped: a person takes it from here"

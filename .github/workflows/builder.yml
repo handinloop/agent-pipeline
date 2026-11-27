@@ -359,11 +359,13 @@ jobs:
           ended() { # $1 the job's key, $2 its result: one sentence for the escalation
             local a
             if [ "$2" = failure ] || [ "$2" = cancelled ]; then a=$(cause "$1"); else a=""; fi
+            # A cancel can carry "received a shutdown signal" too: only a failure is a lost runner.
+            if [ "$2" = cancelled ] && [[ "$a" != *"maximum execution time"* ]]; then a=""; fi
             a=$(printf '%s' "$a" | tr -s '\n\t' '  ' | cut -c1-300)
             case "$a" in
               "") echo "the $stage run ended: $2. Read the run's log." ;;
               *"maximum execution time"*) echo "the $stage run hit its time limit (timeout-minutes). Work it pushed is on the branch; restart it, or raise timeout-minutes if it needs longer." ;;
-              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing: work it pushed is on the branch, so restart the stage." ;;
+              *) echo "the $stage job lost its runner part way (GitHub: \"$a\"). A lost runner keeps no job log, and this isn't the agent's doing. Work it pushed is on the branch; restart the stage." ;;
             esac; }
           changes=""
           if [ -s "$out/workflow-changes.diff" ]; then
@@ -371,10 +373,21 @@ jobs:
             # the diff a person approved. Lines starting with a marker can't be diff lines.
             f=$(fence "$out/workflow-changes.diff")
             # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+            if [ -n "$pr" ]; then
+              land='To land it, an admin or maintainer adds `apply-patch` to this pull request (and `allow:risk-2` to the issue), or applies it on the branch by hand and pushes; then re-adds `agent:build` on the issue.'
+            else
+              land='There is no pull request, so `apply-patch` can'"'"'t land it: apply it on the branch by hand and push, then re-add `agent:build`.'
+            fi
             { echo '<!-- agent:workflow-changes v1 -->'
-              echo '**Workflow changes for a person to push.** The builder App can'"'"'t push changes under `.github/workflows/`. Read the diff below. To land it, an admin or maintainer adds `apply-patch` to the pull request (and `allow:risk-2` to the issue), or applies it on the branch by hand and pushes; then re-adds `agent:build` on the issue.'
+              echo "**Workflow changes for a person to push.** The builder App can't push changes under \`.github/workflows/\`. Read the diff below. $land"
               echo; echo "${f}diff"; grep -v '^<!-- agent:' "$out/workflow-changes.diff" || true; echo "$f"
               echo "Run: $run_url"; } > "$RUNNER_TEMP/changes.md"
+            # GitHub refuses a comment over 65,536 characters; a run that dies here would leave
+            # its stage label behind. Point at the artifact instead.
+            if [ "$(wc -m < "$RUNNER_TEMP/changes.md")" -gt 60000 ]; then
+              { echo '**Workflow changes for a person to push:** the diff is too long for a comment. It is `workflow-changes.diff` in this run'"'"'s `agent-out-builder-*` artifact; apply it by hand.'
+                echo "Run: $run_url"; } > "$RUNNER_TEMP/changes.md"
+            fi
             if [ -n "$pr" ]; then
               gh pr comment "$pr" -R "$R" --body-file "$RUNNER_TEMP/changes.md"; changes="the workflow-changes comment on #$pr"
             else

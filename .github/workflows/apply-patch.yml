@@ -33,9 +33,13 @@ on:
         type: string
         default: agent-push
       actionlint-version:
-        description: 'actionlint version to check a patch''s workflow files with before pushing. Empty to skip.'
+        description: 'actionlint version to check a patch''s workflow files with before pushing (linux amd64 release). Empty to skip.'
         type: string
         default: "1.7.12"
+      actionlint-sha256:
+        description: 'sha256 of that version''s actionlint_<version>_linux_amd64.tar.gz; the download is refused if it differs.'
+        type: string
+        default: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
     secrets:
       AGENT_PUSHER_PRIVATE_KEY:
         description: 'Private key of the pusher GitHub App, as a secret of the environment above.'
@@ -83,6 +87,9 @@ jobs:
           R="$GITHUB_REPOSITORY"; mkdir -p "$W"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          fenced() { # stdin as a fenced block with more backticks than it holds: it may be the agent's text
+            local s n f; s=$(cat); n=$(grep -oE '`+' <<< "$s" | awk '{ if (length > m) m = length } END { print m + 0 }' || true)
+            f=$(printf '%*s' $(( n >= 3 ? n + 1 : 3 )) '' | tr ' ' '`'); printf '\n%s\n%s\n%s' "$f" "$s" "$f"; }
           # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
           {
             [ "$SENDER_TYPE" = User ] || refuse "\`$MODE\` was added by @$SENDER, not a person."
@@ -99,21 +106,28 @@ jobs:
           if [ "$MODE" = apply-patch ]; then
             # The diff the person read: the latest unedited workflow-changes comment by
             # github-actions[bot] (only the builder's publish job writes that marker) made
-            # before the label went on, so a later one can't slip in under their decision.
-            t=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" | jq -rs --arg m "$MODE" \
-              'add // [] | map(select(.event == "labeled" and .label.name == $m)) | last | .created_at // ""')
+            # before the label went on. The label's last addition must be this sender's, and
+            # no newer diff may exist: otherwise a re-label (by anyone who can label) or a later
+            # build could put a diff they never saw under their decision.
+            gh api --paginate "repos/$R/issues/$PR/events?per_page=100" | jq -s --arg m "$MODE" \
+              'add // [] | map(select(.event == "labeled" and .label.name == $m)) | last // {}' > "$W/labelled.json"
+            t=$(jq -r '.created_at // ""' "$W/labelled.json")
             [ -n "$t" ] || refuse "couldn't tell when \`$MODE\` was added."
-            gh api --paginate "repos/$R/issues/$PR/comments?per_page=100" | jq -s --arg t "$t" \
-              'add // [] | map(select(.user.login == "github-actions[bot]" and .created_at == .updated_at and .created_at <= $t
-                and (.body | startswith("<!-- agent:workflow-changes v1 -->")))) | last | .body // empty' -r > "$W/comment.md"
+            [ "$(jq -r '.actor.login // ""' "$W/labelled.json")" = "$SENDER" ] \
+              || refuse "\`$MODE\` was added again by someone else after @$SENDER added it. Read the diff again, then add the label again."
+            gh api --paginate "repos/$R/issues/$PR/comments?per_page=100" | jq -s 'add // [] | map(select(.user.login == "github-actions[bot]"
+              and .created_at == .updated_at and (.body | startswith("<!-- agent:workflow-changes v1 -->"))))' > "$W/changes.json"
+            jq -r --arg t "$t" 'map(select(.created_at <= $t)) | last | .body // empty' "$W/changes.json" > "$W/comment.md"
             [ -s "$W/comment.md" ] || refuse "no workflow-changes comment from the builder on this pull request before the label."
+            [ "$(jq --arg t "$t" 'map(select(.created_at > $t)) | length' "$W/changes.json")" = 0 ] \
+              || refuse "a newer workflow-changes comment was posted after the label. Read it, then add the label again."
             # The first fenced `diff` block, read as CommonMark (and so GitHub) reads it: a fence
             # may be indented up to three spaces, and closes on a fence at least as long as its
             # opener. A diff whose context line closed its fence early is then cut short, as
             # the person saw it rendered, and git refuses it as corrupt.
             /usr/bin/python3 -I -c '
           import re, sys
-          lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+          lines = open(sys.argv[1], encoding="utf-8", newline="").read().split("\n")   # newline="": keep a lone CR to refuse it
           out, fence = None, None
           for line in lines:
               if fence is None:
@@ -126,16 +140,25 @@ jobs:
                   out.append(line)
           else:
               sys.exit(1)
-          open(sys.argv[2], "w", encoding="utf-8").write("\n".join(out) + "\n")
-          ' "$W/comment.md" "$W/patch.diff" || refuse "the workflow-changes comment holds no complete \`diff\` block."
-            git apply --numstat "$W/patch.diff" > "$W/numstat" 2> "$W/err" || refuse "git can't read the patch: $(head -c 300 "$W/err")"
+          text = "\n".join(out) + "\n"
+          # GitHub renders a lone CR as a line break and hides bidi and zero-width characters,
+          # so a patch holding one could land something other than what was shown.
+          hidden = re.compile("[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+          if hidden.search(text):
+              sys.exit(2)
+          open(sys.argv[2], "w", encoding="utf-8").write(text)
+          ' "$W/comment.md" "$W/patch.diff" || case $? in
+              2) refuse "the diff holds a carriage return, a control character, or a hidden (bidi or zero-width) character, which would land something other than what GitHub shows." ;;
+              *) refuse "the workflow-changes comment holds no complete \`diff\` block." ;;
+            esac
+            git apply --numstat "$W/patch.diff" > "$W/numstat" 2> "$W/err" || refuse "git can't read the patch:$(head -c 300 "$W/err" | fenced)"
             git apply --summary "$W/patch.diff" > "$W/summary"
             [ -s "$W/numstat" ] || refuse "the patch changes no file."
             ! grep -q $'^-\t-\t' "$W/numstat" || refuse "the patch changes a binary file."
             ! grep -q ' => ' "$W/numstat" || refuse "the patch renames or copies a file."
-            ! grep -qE 'mode 1(2|6)0000|^ *(rename|copy) ' "$W/summary" || refuse "the patch adds a symlink or submodule, or renames or copies a file."
+            ! grep -qE '\b1(2|6)0000\b|^ *(rename|copy) ' "$W/summary" || refuse "the patch adds a symlink or submodule, or renames or copies a file."
             bad=$(cut -f3 "$W/numstat" | grep -v '^\.github/workflows/[^/]*\.ya\?ml$' | head -n 5 || true)
-            [ -z "$bad" ] || refuse "the patch changes files outside \`.github/workflows/\`, which the builder can push itself: $(tr '\n' ' ' <<< "$bad")"
+            [ -z "$bad" ] || refuse "the patch changes files outside \`.github/workflows/\`, which the builder can push itself:$(fenced <<< "$bad")"
             sha256sum "$W/patch.diff" | cut -d' ' -f1 > "$W/sha"
           fi
           { echo "ok=true"; echo "branch=$BRANCH"; } >> "$GITHUB_OUTPUT"
@@ -166,6 +189,11 @@ jobs:
             if git merge-base --is-ancestor "origin/$DEFAULT" HEAD; then
               refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
             fi
+            # A branch's own merge attribute (merge=union, merge=ours) would decide conflicts
+            # this is meant to refuse.
+            if git diff "origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
+              refuse "\`$BRANCH\` changes a \`merge\` attribute in \`.gitattributes\`, which could resolve conflicts silently. Merge it by hand and push."
+            fi
             if ! g merge --no-ff --no-commit "origin/$DEFAULT" > "$W/err" 2>&1; then
               conflicts=$(git diff --name-only --diff-filter=U | head -n 20 | jq -Rrs '
                 def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t;
@@ -181,6 +209,7 @@ jobs:
         working-directory: branch
         env:
           VERSION: ${{ inputs.actionlint-version }}
+          SHA256: ${{ inputs.actionlint-sha256 }}
         run: |
           set -euo pipefail
           W="$RUNNER_TEMP/apply-patch"
@@ -189,10 +218,19 @@ jobs:
           if [ "$MODE" != apply-patch ] || [ -z "$VERSION" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           mapfile -t files < <(git diff --cached --name-only --diff-filter=d -- .github/workflows/)
           if [ "${#files[@]}" = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          (cd "$RUNNER_TEMP" && bash <(curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/v$VERSION/scripts/download-actionlint.bash") "$VERSION" > /dev/null)
+          # The release tarball, checked against a pinned sha256: this job later holds the
+          # pusher token, so nothing it runs is fetched unpinned. (ACTIONLINT_BIN: tests only.)
+          bin=${ACTIONLINT_BIN:-}
+          if [ -z "$bin" ]; then
+            tgz="$RUNNER_TEMP/actionlint.tar.gz"
+            curl -sSfL -o "$tgz" "https://github.com/rhysd/actionlint/releases/download/v$VERSION/actionlint_${VERSION}_linux_amd64.tar.gz"
+            echo "$SHA256  $tgz" | sha256sum -c --quiet -
+            mkdir -p "$RUNNER_TEMP/actionlint-bin"; tar -xzf "$tgz" -C "$RUNNER_TEMP/actionlint-bin" actionlint
+            bin="$RUNNER_TEMP/actionlint-bin/actionlint"
+          fi
           : > "$RUNNER_TEMP/actionlint.yaml"   # not the branch's config: it could silence a check
-          if ! "$RUNNER_TEMP/actionlint" -no-color -config-file "$RUNNER_TEMP/actionlint.yaml" "${files[@]}" > "$W/lint" 2>&1; then
-            n=$(grep -oE '`+' "$W/lint" | awk '{ if (length > m) m = length } END { print m + 0 }')
+          if ! "$bin" -no-color -config-file "$RUNNER_TEMP/actionlint.yaml" "${files[@]}" > "$W/lint" 2>&1; then
+            n=$(grep -oE '`+' "$W/lint" | awk '{ if (length > m) m = length } END { print m + 0 }' || true)
             f=$(printf '%*s' $(( n >= 3 ? n + 1 : 3 )) '' | tr ' ' '`')
             refuse "$(printf 'actionlint %s finds problems in the patched workflows:\n%s\n%s\n%s' "$VERSION" "$f" "$(head -n 50 "$W/lint")" "$f")"
           fi
@@ -228,8 +266,10 @@ jobs:
             printf 'Merge %s into %s (merge-main)\n\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
               "$DEFAULT" "$BRANCH" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
           fi
-          git -c core.hooksPath=/dev/null -c user.name="${SLUG}[bot]" \
-            -c user.email="$bot_id+${SLUG}[bot]@users.noreply.github.com" commit -q --no-verify -F "$W/msg"
+          # Identity through the environment, which overrides any config or inherited variable.
+          GIT_AUTHOR_NAME="${SLUG}[bot]" GIT_AUTHOR_EMAIL="$bot_id+${SLUG}[bot]@users.noreply.github.com" \
+            GIT_COMMITTER_NAME="${SLUG}[bot]" GIT_COMMITTER_EMAIL="$bot_id+${SLUG}[bot]@users.noreply.github.com" \
+            git -c core.hooksPath=/dev/null commit -q --no-verify -F "$W/msg"
           # Through the environment, never written to .git/config. No force: a branch that
           # moved since the checkout is refused by GitHub.
           auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)

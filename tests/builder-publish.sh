@@ -43,6 +43,15 @@ new_case; mkdir -p "$T/out"; printf 'diff --git a/x b/x\n+y\n' > "$T/out/workflo
 publish success
 expect "changes: at least three backticks" 'grep -qx "\`\`\`diff" "$T/changes.md"'
 
+# With no PR, the comment goes on the issue and says apply-patch can't land it.
+new_case; mkdir -p "$T/out"; printf 'diff --git a/x b/x\n+y\n' > "$T/out/workflow-changes.diff"
+RESULT=success; fx "pr_list" '[]'; run_step "$wf" "$step"
+expect "no PR: on the issue, by hand" 'grep -q "\"issue\", \"comment\", \"5\"" "$CALLS" && grep -q "apply-patch. can.t land it" "$T/changes.md"'
+# A diff too long for a comment points at the artifact, and the run still stops cleanly.
+new_case; mkdir -p "$T/out"; { echo 'diff --git a/x b/x'; for i in $(seq 4000); do echo "+line $i padding padding padding"; done; } > "$T/out/workflow-changes.diff"
+publish success
+expect "huge diff: artifact pointer, still blocked" '[ "$rc" = 0 ] && grep -q "too long for a comment" "$T/changes.md" && grep -q needs-human:blocked "$CALLS"'
+
 # A lost runner and a timeout are named, from the agent job's annotations.
 new_case
 fx "repos/o/r/check-runs/102/annotations" '[{"message":"The self-hosted runner: agent-7 lost communication with the server. Verify the machine is running."}]'
@@ -52,6 +61,11 @@ new_case
 fx "repos/o/r/check-runs/102/annotations" '[{"message":"The job running on runner x has exceeded the maximum execution time of 60 minutes."}]'
 publish cancelled
 expect "timeout: named" 'grep -q "hit its time limit" "$CALLS"'
+# A cancel can carry "received a shutdown signal" too: not a lost runner.
+new_case
+fx "repos/o/r/check-runs/102/annotations" '[{"message":"The runner has received a shutdown signal."}]'
+publish cancelled
+expect "cancel with a shutdown signal: generic" 'grep -q "ended: cancelled" "$CALLS" && ! grep -q "lost its runner" "$CALLS"'
 # Annotations that can't be read: the generic text, and the run still stops.
 new_case
 publish failure

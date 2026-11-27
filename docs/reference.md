@@ -8,7 +8,8 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | --- | --- | --- | --- | --- |
 | `pusher-app-client-id` | string | no |  | Client ID of the pusher GitHub App (Contents and Workflows write; nothing else). Empty refuses every request with a setup note. |
 | `environment` | string | no | `agent-push` | GitHub environment that holds AGENT_PUSHER_PRIVATE_KEY. Limit its deployment branches to the default branch. |
-| `actionlint-version` | string | no | `1.7.12` | actionlint version to check a patch's workflow files with before pushing. Empty to skip. |
+| `actionlint-version` | string | no | `1.7.12` | actionlint version to check a patch's workflow files with before pushing (linux amd64 release). Empty to skip. |
+| `actionlint-sha256` | string | no | `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8` | sha256 of that version's actionlint_<version>_linux_amd64.tar.gz; the download is refused if it differs. |
 
 | Secret | Required | Description |
 | --- | --- | --- |

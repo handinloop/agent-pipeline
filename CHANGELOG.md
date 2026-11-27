@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-Ported from the improvements made to the pipeline this one was built from, after a
-week of running it.
+Lessons from running the pipeline on real issues: fewer hand steps around workflow
+files, a merge gate that says what it is approving, and stops that say why.
 
 - **`apply-patch` and `merge-main` labels** (`apply-patch.yml`, optional): an admin or
   maintainer lands the builder's proposed workflow change, or merges the default branch

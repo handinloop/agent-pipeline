@@ -125,9 +125,11 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 - **The Claude credential is in the agent's environment.** It gives no GitHub access, but
   treat a suspected leak as you would any secret: rotate it. With workload identity
   federation (the `-wif.yml` workflows) nothing is stored, but the agent job holds
-  `id-token: write`, so code it runs can mint a GitHub OIDC token for the repository.
-  That reaches whatever trusts the repository's subject: keep cloud roles pinned to the
-  workflow and branch they are for.
+  `id-token: write`, so code it runs (the builder's `setup-command` included) can mint a
+  GitHub OIDC token for the repository. Its subject is the one a typical deploy role
+  trusts (`…:ref:refs/heads/<default branch>`), so a role trusted by repository and
+  branch is within an agent's reach: trust deploy roles by environment or by
+  `job_workflow_ref` instead (docs/authentication.md, Option 3).
 - **Transcripts** are kept only by the builder job today.
 - **The person landing a patch decides on what they read.** `apply-patch` guarantees the
   bytes match the comment they were shown, not that the change is safe; read workflow

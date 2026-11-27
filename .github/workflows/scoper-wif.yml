@@ -30,7 +30,7 @@ on:
         type: string
         required: true
       anthropic-workspace-id:
-        description: 'Anthropic workspace ID, when the service account has more than one. Empty for its default.'
+        description: 'Anthropic workspace ID. Optional when the federation rule targets a single workspace.'
         type: string
         default: ""
       builder-app-client-id:
@@ -225,7 +225,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/out"; R="$GITHUB_REPOSITORY"; b="agent/issue-$N"
           run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
-          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$1"; }
+          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}' "$1"; }
           label() { GH_TOKEN=$ROUTER_TOKEN gh issue edit "$N" -R "$R" "$@"; }
           as_builder() { GH_TOKEN=$BUILDER_TOKEN gh "$@"; }
           stage=scoper

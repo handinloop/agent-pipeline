@@ -217,7 +217,7 @@ jobs:
           [ -s "$RUNNER_TEMP/out/spec.md" ] || blocked "quiet run: no spec written."
           grep -v '<!-- agent:' "$RUNNER_TEMP/out/spec.md" > "$spec" || true
           if grep -qF "$JIRA_TOKEN" "$spec" || grep -qE \
-            'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$spec"; then
+            'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}' "$spec"; then
             blocked "the spec contains a secret-like string, so it was not posted."
           fi
           # Canonical copy: the Agent Spec field (ADF, one markdown code block humans can edit).

@@ -34,7 +34,7 @@ FED_INPUTS = """\
         type: string
         required: true
       anthropic-workspace-id:
-        description: 'Anthropic workspace ID, when the service account has more than one. Empty for its default.'
+        description: 'Anthropic workspace ID. Optional when the federation rule targets a single workspace.'
         type: string
         default: ""
 """

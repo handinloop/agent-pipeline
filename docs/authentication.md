@@ -76,12 +76,15 @@ caller of one must grant it.
    (with its spend limit) and a service account in it.
 2. Add a federation rule for GitHub's issuer `https://token.actions.githubusercontent.com`,
    audience `https://api.anthropic.com`, and a subject prefix for your repository. With
-   GitHub's default OIDC subject template that is `repo:<owner>/<repo>:`; if the
-   repository or organisation customised the template (for example
-   `use_immutable_subject`), it carries the numeric IDs instead,
-   `repo:<owner>@<owner-id>/<repo>@<repo-id>:`. The prefix must cover both subjects the
-   agent jobs present: `…:ref:refs/heads/<default branch>` (issue and `workflow_run`
-   events) and `…:pull_request` (QA, and a revise round).
+   GitHub's default OIDC subject template that is `repo:<owner>/<repo>:`. If the repository
+   or organisation customised the template, the subject is whatever its claim keys make:
+   with immutable subjects the repository part reads `repo:<owner>@<owner-id>/<repo>@<repo-id>`,
+   and if `repo` isn't the first claim key no `repo:` prefix matches at all. Keep `repo`
+   first, and read the subject GitHub actually presented from a run before trusting a
+   prefix. The prefix must cover both subjects the agent jobs present:
+   `…:ref:refs/heads/<default branch>` (issue, `workflow_run` and `repository_dispatch`
+   events: the scoper, builder, CI fixer and Jira scoper) and `…:pull_request` (QA, and a
+   revise round).
 3. Store the rule, organisation, service account and (if it has several) workspace IDs as
    repository variables, for example `ANTHROPIC_FEDERATION_RULE_ID`,
    `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID`.
@@ -122,11 +125,25 @@ caller of one must grant it.
    rule's prefix, the rule is what to change.
 
 **What `id-token: write` adds.** Any code the agent job runs can mint a GitHub OIDC token
-for the repository, as it could read a stored key in the other options. That token is
-worth whatever trusts it: your Anthropic rule, and any cloud role (AWS, GCP, Azure) whose
-trust policy matches the repository's subject. Before switching on, make sure no cloud role
-trusts this repository broadly: pin each to the workflow and branch it is for, by
-`job_workflow_ref` with a customised subject template, never by `repo:` alone.
+for the repository: the agent's own commands, and the builder's and CI fixer's
+`setup-command`, which runs the agent's branch before the agent starts. That token is worth
+whatever trusts it: your Anthropic rule, and any cloud role (AWS, GCP, Azure) whose trust
+policy matches the subject it carries.
+
+**A role trusted by repository and branch is within the agents' reach.** The scoper,
+builder, CI fixer and Jira scoper present `repo:<owner>/<repo>:ref:refs/heads/<default
+branch>`, the same subject a typical deploy role trusts. Before switching on, check every
+cloud role that trusts this repository:
+
+- trust a deploy role by **environment** (`repo:<owner>/<repo>:environment:<name>`, with the
+  environment limited to its branch and reviewers): agent jobs declare no environment, so
+  they can't present that subject; or
+- with a customised subject template that keeps `repo` first and adds `job_workflow_ref`,
+  trust exactly the workflow file that deploys, which no agent workflow is;
+- never trust `repo:<owner>/<repo>:*` or `…:ref:refs/heads/<branch>` alone.
+
+If a role can't be changed, don't use federation in that repository: a stored API key
+(Option 2) gives agent jobs no OIDC token.
 
 ## What the agents can reach with it
 

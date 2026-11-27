@@ -56,7 +56,8 @@ level for several repositories):
 | --- | --- | --- |
 | Secret | `BUILDER_APP_PRIVATE_KEY` | the builder App's private key (the whole PEM) |
 | Secret | `ROUTER_APP_PRIVATE_KEY` | the router App's private key |
-| Secret | `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | from step 3 |
+| Secret | `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | from step 3 (not with federation) |
+| Variable | `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` | with federation instead of a secret (step 3) |
 | Variable | `AGENT_BUILDER_CLIENT_ID` | the builder App's Client ID |
 | Variable | `AGENT_BUILDER_SLUG` | the builder App's slug |
 | Variable | `AGENT_ROUTER_CLIENT_ID` | the router App's Client ID |
@@ -86,6 +87,9 @@ It copies, without overwriting anything:
 and adds `.agent-out/` to `.gitignore`. Then, in your repository:
 
 - Paste `starter/CLAUDE.agent-rules.md` into your `CLAUDE.md`.
+- With federation (step 3), switch the four agent callers (`agent-scoper.yml`,
+  `agent-builder.yml`, `agent-qa.yml`, `agent-ci-fixer.yml`) to the `-wif.yml` workflows as
+  `docs/authentication.md`, Option 3, shows.
 - In `agent-ci-fixer.yml`, list your CI workflows' names under `workflows:`.
 - In `agent-builder.yml` and `agent-ci-fixer.yml`, set `setup-command` (for example
   `make agent-setup`) and, if your stack needs other tools, the `build-tools` input.

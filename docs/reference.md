@@ -22,7 +22,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
 | `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
 | `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
-| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID, when the service account has more than one. Empty for its default. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
@@ -70,7 +70,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
 | `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
 | `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
-| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID, when the service account has more than one. Empty for its default. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
@@ -131,7 +131,7 @@ No inputs or secrets.
 | `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
 | `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
 | `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
-| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID, when the service account has more than one. Empty for its default. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
 | `jira-base` | string | yes |  | Jira site URL, e.g. https://acme.atlassian.net |
 | `approver-group` | string | yes |  | Jira group whose members may start scoping, e.g. agent-approvers. |
 | `spec-field` | string | yes |  | ID of the Agent Spec custom field, e.g. customfield_10123. |
@@ -181,7 +181,7 @@ No inputs or secrets.
 | `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
 | `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
 | `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
-| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID, when the service account has more than one. Empty for its default. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
 | `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
@@ -240,7 +240,7 @@ No inputs or secrets.
 | `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
 | `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
 | `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
-| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID, when the service account has more than one. Empty for its default. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
 | `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |

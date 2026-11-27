@@ -39,6 +39,16 @@ for src in ["scoper", "builder", "qa", "ci-fixer", "jira-scoper"]:
     for i in ("anthropic-federation-rule-id", "anthropic-organization-id", "anthropic-service-account-id"):
         if not (inputs.get(i) or {}).get("required"):
             fail.append(f"{src}-wif.yml: input {i} isn't required")
+    for name in agent:
+        step = [s for s in jobs(copy)[name]["steps"] if "anthropics/claude-code-action@" in str(s.get("uses", ""))][0]
+        w = step.get("with") or {}
+        for k in ("federation-rule-id", "organization-id", "service-account-id", "workspace-id"):
+            key, want = "anthropic_" + k.replace("-", "_"), "${{ inputs.anthropic-" + k + " }}"
+            if w.get(key) != want:
+                fail.append(f"{src}-wif.yml: the action's {key} is {w.get(key)!r}, want {want!r}")
+        for k in ("anthropic_api_key", "claude_code_oauth_token"):
+            if k in w:
+                fail.append(f"{src}-wif.yml: the action still gets {k}")
     if set(jobs(copy)) != set(jobs(orig)):
         fail.append(f"{src}-wif.yml: its jobs differ from {src}.yml's")
 for f in fail:

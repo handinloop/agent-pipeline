@@ -29,7 +29,7 @@ on:
         type: string
         required: true
       anthropic-workspace-id:
-        description: 'Anthropic workspace ID, when the service account has more than one. Empty for its default.'
+        description: 'Anthropic workspace ID. Optional when the federation rule targets a single workspace.'
         type: string
         default: ""
       builder-app-client-id:
@@ -290,12 +290,16 @@ jobs:
           [ -n "$IN" ] && [ -f "$IN" ] || exit 0
           mkdir -p "$RUNNER_TEMP/transcript"
           /usr/bin/python3 -I -c '
-          import os, sys
+          import os, re, sys
           s = open(sys.argv[1]).read()
           for k in ("T1", "T2", "T3", "T4"):
               t = os.environ.get(k)
               if t:
                   s = s.replace(t, "***")
+          # Tokens no variable here holds: a GitHub OIDC token (a JWT) the agent may have
+          # read, and Anthropic keys or exchanged tokens.
+          s = re.sub(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*", "***", s)
+          s = re.sub(r"sk-ant-[A-Za-z0-9_-]{10,}", "***", s)
           open(sys.argv[2], "w").write(s)
           ' "$IN" "$RUNNER_TEMP/transcript/transcript.json"
       - if: always()
@@ -351,7 +355,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/out"; b="agent/issue-$N"; R="$GITHUB_REPOSITORY"
           run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
-          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$1"; }
+          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}' "$1"; }
           for f in "$out"/*; do
             if [ -f "$f" ] && has_secret "$f"; then echo "[withheld: it contained a secret-like string]" > "$f"; fi
           done

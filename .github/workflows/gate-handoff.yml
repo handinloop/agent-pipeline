@@ -82,6 +82,7 @@ jobs:
           R="$GITHUB_REPOSITORY"
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
           # Path text is the agent's: as inline code, it gets more backticks than it holds.
+          # shellcheck disable=SC2016  # a jq program, not shell
           jq_code='def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t
             | $t + (if startswith("`") or endswith("`") then " " + . + " " else . end) + $t;'
           if [ "$LABEL" = needs-human:review ]; then
@@ -90,7 +91,7 @@ jobs:
             trusted=0
             if [ -z "$ROUTER_SLUG" ]; then
               trusted=1; echo "::warning::router-app-slug is not set, so anyone's needs-human:review counts."
-            elif [ "$SENDER" = "$ROUTER_SLUG[bot]" ]; then trusted=1
+            elif [ "$SENDER" = "${ROUTER_SLUG}[bot]" ]; then trusted=1
             elif [ "$SENDER_TYPE" = User ]; then
               case "$(role "$SENDER")" in admin|maintain) trusted=1 ;; esac
             fi

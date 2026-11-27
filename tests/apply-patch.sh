@@ -25,7 +25,7 @@ comment() { # author created updated body
 }
 good=$'<!-- agent:workflow-changes v1 -->\n**Workflow changes for a person to push.**\n\n````diff\n'"$patch"$'\n````\nRun: x'
 check() { # mode sender type [comments-json]
-  new_case; W="$T/ap"; MODE=$1 SENDER=$2 SENDER_TYPE=$3
+  new_case; W="$T/apply-patch"; MODE=$1 SENDER=$2 SENDER_TYPE=$3
   fx "repos/o/r/collaborators/alice/permission" '{"role_name":"admin"}'
   fx "repos/o/r/collaborators/bob/permission" '{"role_name":"write"}'
   fx "repos/o/r/issues/9/labels" "[{\"name\":\"$MODE\"}]"

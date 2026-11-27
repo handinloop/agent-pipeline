@@ -65,7 +65,6 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
       DEFAULT: ${{ github.event.repository.default_branch }}
-      W: ${{ runner.temp }}/apply-patch
     steps:
       - name: Check who, where and what
         id: check
@@ -80,6 +79,7 @@ jobs:
           HAS_KEY: ${{ secrets.AGENT_PUSHER_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
+          W="$RUNNER_TEMP/apply-patch"
           R="$GITHUB_REPOSITORY"; mkdir -p "$W"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
@@ -152,6 +152,7 @@ jobs:
         working-directory: branch
         run: |
           set -euo pipefail
+          W="$RUNNER_TEMP/apply-patch"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
           g() { git -c core.hooksPath=/dev/null -c merge.renormalize=false -c user.name=apply-patch -c user.email=apply-patch@localhost "$@"; }
           git rev-parse HEAD > "$W/head"
@@ -182,6 +183,7 @@ jobs:
           VERSION: ${{ inputs.actionlint-version }}
         run: |
           set -euo pipefail
+          W="$RUNNER_TEMP/apply-patch"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Refused: $1"; exit 0; }
           # merge-main brings in the default branch's own workflows, which are the default branch's to lint.
           if [ "$MODE" != apply-patch ] || [ -z "$VERSION" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -216,6 +218,7 @@ jobs:
           SENDER_ID: ${{ github.event.sender.id }}
         run: |
           set -euo pipefail
+          W="$RUNNER_TEMP/apply-patch"
           refuse() { printf '%s\n' "$1" > "$W/reason"; echo "Refused: $1"; exit 0; }
           bot_id=$(gh api "users/$SLUG%5Bbot%5D" --jq .id)
           if [ "$MODE" = apply-patch ]; then
@@ -225,8 +228,8 @@ jobs:
             printf 'Merge %s into %s (merge-main)\n\nCo-authored-by: %s <%s+%s@users.noreply.github.com>\n' \
               "$DEFAULT" "$BRANCH" "$SENDER" "$SENDER_ID" "$SENDER" > "$W/msg"
           fi
-          git -c core.hooksPath=/dev/null -c user.name="$SLUG[bot]" \
-            -c user.email="$bot_id+$SLUG[bot]@users.noreply.github.com" commit -q --no-verify -F "$W/msg"
+          git -c core.hooksPath=/dev/null -c user.name="${SLUG}[bot]" \
+            -c user.email="$bot_id+${SLUG}[bot]@users.noreply.github.com" commit -q --no-verify -F "$W/msg"
           # Through the environment, never written to .git/config. No force: a branch that
           # moved since the checkout is refused by GitHub.
           auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
@@ -244,6 +247,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          W="$RUNNER_TEMP/apply-patch"
           R="$GITHUB_REPOSITORY"; run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
           rc=0
           # shellcheck disable=SC2016  # backticks are Markdown, not command substitution

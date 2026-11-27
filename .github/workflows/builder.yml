@@ -159,8 +159,10 @@ jobs:
             last_push=$(gh api "repos/$R/activity?ref=refs/heads/agent/issue-$n&per_page=1" --jq '.[0] | "\(.after) \(.timestamp)"' 2>/dev/null || echo "")
             if [ -z "$t_label" ] || [ -z "$last_push" ]; then refuse "couldn't confirm the branch is unchanged since the approval label. Re-add \`agent:build\`."; fi
             # A push in the label's own second counts as after it: timestamps are to the second,
-            # so which came first can't be told, and the approval must not cover it.
-            if [ "${last_push%% *}" != "$sha" ] || ! [[ "${last_push#* }" < "$t_label" ]]; then
+            # so which came first can't be told, and the approval must not cover it. Both are
+            # compared as YYYY-MM-DDTHH:MM:SS, so a fractional second can't reorder them.
+            t_push=${last_push#* }
+            if [ "${last_push%% *}" != "$sha" ] || ! [[ "${t_push:0:19}" < "${t_label:0:19}" ]]; then
               refuse "agent/issue-$n changed after \`agent:build\` was added. Read it again, then re-add the label."
             fi
             # shellcheck disable=SC2016  # backticks are Markdown, not command substitution

@@ -15,7 +15,12 @@
   builder App has no Issues permission, and label events can't be edited or deleted.
 
 - **An approval in the same second as a push is refused** (#8): timestamps are to the
-  second, so the push may have come after the `agent:build` label. Re-add the label.
+  second, so the push may have come after the `agent:build` label. Both are compared to
+  the second, so a fractional one can't reorder them. Re-add the label.
+- **The starter callers pin `@v0.3.0`**, the current release; `v0.3.0` itself shipped them
+  pinning `@v0.2.0`. A caller copied from `v0.3.0` should move its pins to `@v0.3.0` (or
+  this release, once tagged).
+- **`selftest` runs every `tests/*.sh`**, so a new test can't be left out of CI.
 - **A Jira move by someone outside the approver group ends green** (#8), with a note on
   the Jira issue, as a correct refusal should; only "can't tell who moved it" stays red.
 - **Docs** (#8): the threat model no longer says agents can't read their environment

@@ -86,13 +86,13 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
 | A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
 | Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection. Both limits count records the agent can't touch: QA rounds are the router App's `agent:qa` label events on the PR, CI-fix attempts its `agent:ci-fix` label events on the issue (the builder App has no Issues permission) |
-| Secrets leak through agent output | the deny rules make reading the environment and `/proc` harder (they don't stop an allowed interpreter: `python3`, `node`, `go` or `make` in the builder's tools reads both); what bounds a leak is each token's scope and that publish jobs scan everything they post for secret patterns, and the builder's transcript is scrubbed |
+| Secrets leak through agent output | the deny rules make reading the environment and `/proc` harder (they don't stop an allowed interpreter: `python3`, `node`, `npm`, `npx`, `go` or `make` in the builder's default tools reads both); what bounds a leak is each token's scope and that publish jobs scan everything they post for secret patterns, and the builder's transcript is scrubbed |
 
 ## What is left over
 
 - **The tool lists keep agents to their jobs; they are not a sandbox.** The builder and
-  CI fixer get `Bash(git:*)` and your `build-tools` (`python3`, `node`, `go`, `make` by
-  default), and any of them runs arbitrary code: `git -c alias.x='!sh -c …' x` does too.
+  CI fixer get `Bash(git:*)` and your `build-tools` (`make`, `npm`, `npx`, `node`, `go` and
+  `python3` by default), and any of them runs arbitrary code: `git -c alias.x='!sh -c …' x` does too.
   So an agent in those jobs can read its environment, `/proc` and the builder App's token
   (which `actions/checkout` writes into `.git/config`), whatever the deny rules say, and
   whether a command with a redirection or a subshell is allowed is down to Claude Code's

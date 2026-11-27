@@ -22,15 +22,17 @@ repo() { # origin has agent/issue-5 with the spec; SHA is its head
   git -C "$w" checkout -q main
   SHA=$(git -C "$w" rev-parse agent/issue-5)
 }
-approve() { # $1 the branch's last push time, $2 the label's time, $3 the sender's role
+approve() { # $1 the branch's last push time, $2 the label's time, $3 the sender's role, $4 the push's head
   fx "repos/o/r/collaborators/$SENDER/permission" "{\"role_name\":\"${3:-admin}\"}"
   fx "repos/o/r/issues/5/events?per_page=100" "[{\"event\":\"labeled\",\"label\":{\"name\":\"agent:build\"},\"actor\":{\"login\":\"$SENDER\"},\"created_at\":\"$2\"}]"
-  fx "repos/o/r/activity?ref=refs/heads/agent/issue-5&per_page=1" "[{\"after\":\"$SHA\",\"timestamp\":\"$1\"}]"
+  fx "repos/o/r/activity?ref=refs/heads/agent/issue-5&per_page=1" "[{\"after\":\"${4:-$SHA}\",\"timestamp\":\"$1\"}]"
   fx "issue_view" '{"labels":[]}'
   run_step "$wf" "$step"
 }
 recorded() { jq -r 'select(.args[0:2] == ["issue","comment"]) | .stdin' "$CALLS" | grep -q '^<!-- agent:spec-approved v1 sha='"$SHA"; }
-refused() { jq -r 'select(.args[0:2] == ["issue","comment"]) | .stdin' "$CALLS" | grep -q "Build not started"; }
+refused() { # $1 the reason the refusal must give
+  [ "$rc" = 0 ] && grep -qx go=false "$T/output" \
+    && jq -r 'select(.args[0:2] == ["issue","comment"]) | .stdin' "$CALLS" | grep -q "Build not started:.*$1"; }
 
 new_case; repo
 approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
@@ -38,15 +40,33 @@ expect "push before the label: approved, recorded with the head" '[ "$rc" = 0 ] 
 
 new_case; repo
 approve 2026-11-27T10:05:00Z 2026-11-27T10:05:00Z
-expect "push in the label's own second: refused" '[ "$rc" = 0 ] && refused && ! recorded && grep -qx go=false "$T/output"'
+expect "push in the label's own second: refused as changed" 'refused "changed after" && ! recorded'
 
 new_case; repo
 approve 2026-11-27T10:06:00Z 2026-11-27T10:05:00Z
-expect "push after the label: refused" 'refused && ! recorded'
+expect "push after the label: refused as changed" 'refused "changed after" && ! recorded'
 
 new_case; repo
 approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z write
-expect "write role: refused, label taken back" 'refused && ! recorded && grep -q "remove-label\", \"agent:build" "$CALLS"'
+expect "write role: refused, label taken back" 'refused "role: write" && ! recorded && grep -q "remove-label\", \"agent:build" "$CALLS"'
+
+new_case; repo
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z maintain
+expect "maintain role: approved" 'recorded'
+
+new_case; repo
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z admin 0123456789abcdef0123456789abcdef01234567
+expect "last push isn't the branch's head: refused as changed" 'refused "changed after" && ! recorded'
+
+new_case; repo
+approve 2026-11-27T10:05:00.500Z 2026-11-27T10:05:00Z
+expect "fractional push in the label's second: still refused" 'refused "changed after" && ! recorded'
+
+new_case; repo
+fx "repos/o/r/collaborators/$SENDER/permission" '{"role_name":"admin"}'
+fx "repos/o/r/issues/5/events?per_page=100" '[]'; fx "repos/o/r/activity?ref=refs/heads/agent/issue-5&per_page=1" '[]'
+fx "issue_view" '{"labels":[]}'; run_step "$wf" "$step"
+expect "no label event or push in the logs: refused (fails closed)" 'refused "couldn.t confirm" && ! recorded'
 
 [ "$fail" = 0 ] && echo "builder route: all cases pass"
 exit "$fail"

@@ -28,7 +28,10 @@ jobs:
       - name: workflow steps, run offline against a stub gh
         run: |
           python3 -m pip install --quiet pyyaml
-          for t in tests/gate-handoff.sh tests/builder-publish.sh tests/apply-patch.sh tests/scoper-publish.sh tests/qa-publish.sh tests/protected-paths.sh tests/ci-fixer-route.sh tests/builder-route.sh; do bash "$t"; done
+          # Every test file, so a new one can't be left out of CI. Each runs, and any failure fails the step.
+          fail=0
+          for t in tests/*.sh; do bash "$t" || fail=1; done
+          exit "$fail"
       - name: reference docs are current
         run: |
           python3 -m pip install --quiet pyyaml

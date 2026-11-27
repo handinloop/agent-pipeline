@@ -8,4 +8,4 @@ permissions:
   issues: write
 jobs:
   spec:
-    uses: handinloop/agent-pipeline/.github/workflows/spec-pin.yml@v0.2.0
+    uses: handinloop/agent-pipeline/.github/workflows/spec-pin.yml@v0.3.0

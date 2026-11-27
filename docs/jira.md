@@ -88,7 +88,8 @@ Plus the Claude credential ([authentication.md](authentication.md)). Keep
 1. **route** (no agent code) re-reads the issue from Jira: the dispatch payload is not
    trusted. It checks the status, then reads the paginated changelog to confirm the last
    move into Scoping (Agent) was made by a member of the approver group. It passes on
-   only the summary and description.
+   only the summary and description. A move by anyone else is refused: a note on the
+   issue, a green run, and the issue left where it is for a person to move back.
 2. **scope** runs the agent with **no Jira credentials** and a read-only GitHub token. It
    may write only `.agent-out/spec.md`.
 3. **publish** (no agent code) refuses to post a spec containing the Jira token or a

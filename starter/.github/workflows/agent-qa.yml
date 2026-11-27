@@ -13,7 +13,7 @@ permissions:
 jobs:
   qa:
     if: github.event.label.name == 'agent:qa'
-    uses: handinloop/agent-pipeline/.github/workflows/qa.yml@v0.2.0
+    uses: handinloop/agent-pipeline/.github/workflows/qa.yml@v0.3.0
     with:
       builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}
       router-app-client-id: ${{ vars.AGENT_ROUTER_CLIENT_ID }}

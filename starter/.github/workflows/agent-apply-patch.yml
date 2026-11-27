@@ -12,7 +12,7 @@ permissions:
 jobs:
   push:
     if: github.event.label.name == 'apply-patch' || github.event.label.name == 'merge-main'
-    uses: handinloop/agent-pipeline/.github/workflows/apply-patch.yml@v0.2.0
+    uses: handinloop/agent-pipeline/.github/workflows/apply-patch.yml@v0.3.0
     with:
       pusher-app-client-id: ${{ vars.AGENT_PUSHER_CLIENT_ID }}
     secrets: inherit

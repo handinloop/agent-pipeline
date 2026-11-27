@@ -21,7 +21,7 @@ Thanks for helping. A few rules keep the pipeline safe to run.
 pip install actionlint-py shellcheck-py pyyaml
 actionlint .github/workflows/*.yml starter/.github/workflows/*.yml
 shellcheck -x scripts/*.sh tests/*.sh tests/lib/*.sh starter/.claude/hooks/*.sh
-for t in tests/*.sh; do bash "$t"; done
+fail=0; for t in tests/*.sh; do bash "$t" || fail=1; done; echo "tests failed: $fail"
 python3 scripts/gen-reference.py --check
 ```
 

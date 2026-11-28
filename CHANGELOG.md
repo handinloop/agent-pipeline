@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **The starter's `agent-cleanup.yml` and `agent-ci-required.yml` grant `contents: read`.**
+  `cleanup.yml` and `ci-required.yml` declare it at their top level, and a called workflow
+  that asks for more than its caller grants can't start: `agent-cleanup` ended in
+  `startup_failure`, with no jobs, on handinloop/books. `tests/starter-permissions.sh`
+  checks every starter caller against the workflow it calls.
+
+**Upgrading callers:** add `contents: read` to `agent-cleanup.yml`'s `permissions:` (and to
+`agent-ci-required.yml`'s, if you use it).
+
+## 0.4.0
+
 - **Before-1.0 items from #9:**
   - **`spec-pin` fails a PR whose head commit another open PR shares**, a fork's included,
     when either is an agent's branch in this repository: a commit's checks and statuses

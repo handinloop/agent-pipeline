@@ -55,36 +55,61 @@ tree "$entries"; git init -q --bare "$D.remote"; git -C "$D" push -q "$D.remote"
 git -C "$D" tag v0.6.0; git -C "$D" push -q "$D.remote" v0.6.0; git -C "$D" tag -d v0.6.0 > /dev/null
 git -C "$D" remote add origin "$D.remote"; release 0.6.0
 expect "refuse a tag that exists only on origin" '[ "$rrc" != 0 ] && unchanged && grep -q "v0.6.0 already exists" "$D/.out"'
+tree "$entries"; release 0.06.0
+expect "refuse a version with a leading zero" '[ "$rrc" != 0 ] && unchanged'
+tree $'  \n\t'; release 0.6.0
+expect "refuse an Unreleased of only whitespace" '[ "$rrc" != 0 ] && unchanged && grep -q "Unreleased. is empty" "$D/.out"'
+tree "$entries"; sed -i 's/$/\r/' "$D/CHANGELOG.md"; git -C "$D" commit -qam crlf; release 0.6.0
+expect "refuse a CRLF CHANGELOG" '[ "$rrc" != 0 ] && unchanged && grep -q "CR line endings" "$D/.out"'
+tree "$entries"; sed -i 's/$/\r/' "$D/starter/.github/workflows/agent-qa.yml"; git -C "$D" commit -qam crlf; release 0.6.0
+expect "refuse a CRLF starter file" '[ "$rrc" != 0 ] && unchanged && grep -q "agent-qa.yml has CR line endings" "$D/.out"'
 # A pin the script can't rewrite fails tests/release.sh on the result: every file is put back.
 tree "$entries"
 sed -i "s#spec-pin.yml@v0.5.0#spec-pin.yml@'v0.5.0'#" "$D/starter/.github/workflows/agent-spec-pin.yml"; git -C "$D" commit -qam odd
 release 0.6.0
 expect "a result tests/release.sh rejects is put back" '[ "$rrc" != 0 ] && unchanged && grep -q "put back" "$D/.out"'
 
-# release.yml, on a tree as it is after the release PR merges.
-tagstep() { # runs the step on $D's tree
+# release.yml, on $D's history: the release commit, then whatever was pushed after it.
+tagstep() { # [sha] runs the step on a copy of $D (its .git included), for that pushed commit
   new_case; cp -R "$D"/. "$T/work/"
-  SHA=0123456789abcdef0123456789abcdef01234567 GH_TOKEN=t run_step "$wf" "Tag the newest release"
+  SHA=${1:-$(git -C "$D" rev-parse HEAD)} TOKEN=t run_step "$wf" "Tag the newest release"
 }
 created() { jq -e 'select(.args[0:2] == ["release","create"])' "$CALLS" > /dev/null; }
-tree "$entries"; release 0.6.0
-# AC-3: no tag yet: one call tags the pushed commit, with the section as the notes.
-tagstep
-expect "tag: creates v0.6.0 on the pushed commit" \
-  '[ "$rc" = 0 ] && jq -e "select(.args[0:3] == [\"release\",\"create\",\"v0.6.0\"]) | .args | index(\"0123456789abcdef0123456789abcdef01234567\")" "$CALLS" > /dev/null'
+target_is() { jq -e --arg c "$1" 'select(.args[0:3] == ["release","create","v0.6.0"]) | .args | index("--target") as $i | .[$i+1] == $c' "$CALLS" > /dev/null; }
+released() { # a tree whose release PR merged as $R1
+  tree "$entries"; release 0.6.0; git -C "$D" commit -qam "Release 0.6.0"; R1=$(git -C "$D" rev-parse HEAD)
+}
+# AC-3: no tag yet: one call tags the release commit, with the section as the notes.
+released; tagstep
+expect "tag: creates v0.6.0 on the release commit" '[ "$rc" = 0 ] && target_is "$R1"'
 expect "tag: the notes are the 0.6.0 section" '[ "$(sed "/./,\$!d" "$T/notes.md")" = "$(printf "%s\n" "$entries")" ]'
+# A later push (its run replaced the release's, or the release's run failed) still tags the
+# release commit: not the later work, whose entry sits under Unreleased.
+released
+sed -i 's/^## Unreleased$/## Unreleased\n\n- **Later work.**/' "$D/CHANGELOG.md"; echo later > "$D/later.txt"
+git -C "$D" add -A; git -C "$D" commit -qm "later work"
+printf '## 0.7.0-rc1\n\n- a draft\n\n' > "$D/rc"; sed -i "/^## 0.6.0\$/e cat $D/rc" "$D/CHANGELOG.md"; rm "$D/rc"
+git -C "$D" commit -qam "a draft heading with a suffix"
+sed -i 's/^- \*\*Second change\.\*\*$/- **Second change, reworded later.**/' "$D/CHANGELOG.md"; git -C "$D" commit -qam "reword 0.6.0"
+tagstep
+expect "a later push still tags the release commit" '[ "$rc" = 0 ] && target_is "$R1"'
+expect "a later push: the notes are still the 0.6.0 section" '[ "$(sed "/./,\$!d" "$T/notes.md")" = "$(printf "%s\n" "$entries")" ]'
 # AC-4: the tag exists: nothing.
-new_case; cp -R "$D"/. "$T/work/"; fx "repos/o/r/git/ref/tags/v0.6.0" '{"ref":"refs/tags/v0.6.0"}'
-SHA=abc GH_TOKEN=t run_step "$wf" "Tag the newest release"
+released; new_case; cp -R "$D"/. "$T/work/"; fx "repos/o/r/git/ref/tags/v0.6.0" '{"ref":"refs/tags/v0.6.0"}'
+SHA=$R1 TOKEN=t run_step "$wf" "Tag the newest release"
 expect "tag exists: nothing to do" '[ "$rc" = 0 ] && ! created && grep -q "already exists" "$T/stdout"'
 # A tag that can't be read (not a 404) is never assumed missing.
 new_case; cp -R "$D"/. "$T/work/"; fx "repos/o/r/git/ref/tags/v0.6.0" 'oops'; fx_exit "repos/o/r/git/ref/tags/v0.6.0" 1
-SHA=abc GH_TOKEN=t run_step "$wf" "Tag the newest release"
+SHA=$R1 TOKEN=t run_step "$wf" "Tag the newest release"
 expect "unreadable tag: red, no tag" '[ "$rc" != 0 ] && ! created'
-# AC-5: tests/release.sh fails: red, no tag.
-sed -i 's#qa.yml@v0.6.0#qa.yml@v0.5.0#' "$D/starter/.github/workflows/agent-qa.yml"
+# AC-5: the release commit's pins don't match: red, no tag, even once a later push fixes them.
+tree "$entries"; release 0.6.0
+sed -i 's#qa.yml@v0.6.0#qa.yml@v0.5.0#' "$D/starter/.github/workflows/agent-qa.yml"; git -C "$D" commit -qam "Release 0.6.0, a pin left behind"
 tagstep
 expect "pins don't match: red, no tag" '[ "$rc" != 0 ] && ! created && grep -q "is not tagged" "$T/stdout"'
+sed -i 's#qa.yml@v0.5.0#qa.yml@v0.6.0#' "$D/starter/.github/workflows/agent-qa.yml"; git -C "$D" commit -qam "fix the pin"
+tagstep
+expect "a later fix doesn't make the bad release commit taggable" '[ "$rc" != 0 ] && ! created'
 
 [ "$fail" = 0 ] && echo "release flow: all cases pass"
 exit "$fail"

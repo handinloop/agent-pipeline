@@ -2,9 +2,10 @@
 #
 # scripts/release.py X.Y.Z prepares the pull request (CHANGELOG's `## X.Y.Z` section, the
 # starter's and README's pins); a person merges it. On every push to main, this looks at the
-# newest `## X.Y.Z` heading in CHANGELOG.md. If vX.Y.Z has no tag yet, it checks the pins
-# with tests/release.sh, then creates the tag on the pushed commit and the GitHub release,
-# whose notes are that CHANGELOG section. If the tag exists, it does nothing, so pushes
+# newest `## X.Y.Z` heading in CHANGELOG.md. If vX.Y.Z has no tag yet, it finds the commit
+# on main that introduced that heading (the release pull request's merge), checks its pins
+# with tests/release.sh, then creates the tag on that commit and the GitHub release, whose
+# notes are that CHANGELOG section. If the tag exists, it does nothing, so pushes
 # between releases are no-ops. It never moves or deletes a tag. A tag created with
 # GITHUB_TOKEN starts no other workflow; nothing here runs on tags.
 name: release
@@ -26,33 +27,50 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0        # main's history: the commit that introduced the release heading
       - name: Tag the newest release
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}   # given to the gh calls only
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          ver=$({ grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md || true; } | cut -c4-)
+          # The newest `## X.Y.Z` heading (a suffix such as `-rc1` is not a release heading).
+          newest() { { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+( |$)' || true; } | cut -c4- | tr -d ' '; }
+          ver=$(newest < CHANGELOG.md)
           if [ -z "$ver" ]; then echo "No '## X.Y.Z' heading in CHANGELOG.md: nothing to tag."; exit 0; fi
           tag="v$ver"
           # The tag exists (or can't be told apart from a failed read): never move it.
-          if gh api "repos/$R/git/ref/tags/$tag" > "$RUNNER_TEMP/ref.json" 2> "$RUNNER_TEMP/ref.err"; then
+          if GH_TOKEN=$TOKEN gh api "repos/$R/git/ref/tags/$tag" > "$RUNNER_TEMP/ref.json" 2> "$RUNNER_TEMP/ref.err"; then
             echo "$tag already exists: nothing to do."; exit 0
           elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/ref.err"; then
             cat "$RUNNER_TEMP/ref.err"; echo "::error::Couldn't tell whether $tag exists; not tagging."; exit 1
           fi
+          # The release is the commit that introduced the heading, not whichever push this run
+          # is for: a later push (a queued run that replaced the release's, a batch, a run after
+          # a failed one) would otherwise tag work the release notes don't cover. Walk main's
+          # first-parent commits that changed CHANGELOG.md, newest first, while the newest
+          # heading is still this one; the last of them introduced it.
+          target=""
+          while read -r c; do
+            [ "$(git show "$c:CHANGELOG.md" | newest)" = "$ver" ] || break
+            target=$c
+          done < <(git rev-list --first-parent "$SHA" -- CHANGELOG.md)
+          [ -n "$target" ] || { echo "::error::Couldn't find the commit that introduced '## $ver'; not tagging."; exit 1; }
+          # Check and read that commit's tree, not the pushed one.
+          tree="$RUNNER_TEMP/release-tree"; mkdir -p "$tree"
+          git archive "$target" | tar -x -C "$tree"
           # The starter and README must pin this release, or the tag would ship a starter
           # pinning another one.
-          if ! bash tests/release.sh; then
-            echo "::error::tests/release.sh fails: $tag is not tagged. Fix the pins, then push again."; exit 1
+          if ! bash "$tree/tests/release.sh" "$tree"; then
+            echo "::error::tests/release.sh fails at ${target:0:12}: $tag is not tagged. Fix the pins in a new release."; exit 1
           fi
           # The notes: the `## X.Y.Z` section, up to the next `## ` heading.
           awk -v h="## $ver" '
             $0 == h || index($0, h " ") == 1 { on = 1; next }
             on && /^## / { exit }
-            on { print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+            on { print }' "$tree/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
           [ -s "$RUNNER_TEMP/notes.md" ] || { echo "::error::The '## $ver' section is empty."; exit 1; }
-          # One call creates the tag on the pushed commit and the release.
-          gh release create "$tag" -R "$R" --target "$SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
-          echo "Tagged $tag at ${SHA:0:12} and created its release." >> "$GITHUB_STEP_SUMMARY"
+          # One call creates the tag on that commit and the release.
+          GH_TOKEN=$TOKEN gh release create "$tag" -R "$R" --target "$target" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Tagged $tag at ${target:0:12} and created its release." >> "$GITHUB_STEP_SUMMARY"

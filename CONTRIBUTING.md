@@ -42,10 +42,12 @@ change alter inputs, secrets, labels or required setup? then callers need an
    the result. It refuses, changing nothing, when X.Y.Z isn't greater than the newest
    release, when **Unreleased** is empty, or when the tag `vX.Y.Z` already exists.
 2. Commit the changes, open the pull request, and merge it.
-3. `.github/workflows/release.yml` then tags the merge commit `vX.Y.Z` and creates the
-   GitHub release, with the `## X.Y.Z` section as its notes. It runs on every push to
-   `main`, does nothing once the newest release's tag exists, never moves a tag, and fails
-   without tagging if `tests/release.sh` fails.
+3. `.github/workflows/release.yml` then tags `vX.Y.Z` on the commit that introduced the
+   `## X.Y.Z` heading (the release merge, even when a later push's run is the one that
+   tags it) and creates the GitHub release, with that commit's `## X.Y.Z` section as its
+   notes. It runs on every push to `main`, does nothing once the newest release's tag
+   exists, never moves a tag, and fails without tagging if `tests/release.sh` fails on
+   that commit: fix the pins in a new release, since a later fix doesn't change it.
 
 Between releases the starter pins the last release, so a starter change that needs new
 workflow code (a new input, say) waits for the release pull request that moves the pins.

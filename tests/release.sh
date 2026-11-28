@@ -5,7 +5,8 @@
 set -euo pipefail
 # Usage: tests/release.sh [root]   (root: the tree to check; default this repository)
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
-ver=$({ grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$root/CHANGELOG.md" || true; } | cut -c4-)
+# A suffix such as `## 0.6.0-rc1` is not a release heading; `## 0.1.0 (note)` is.
+ver=$({ grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+( |$)' "$root/CHANGELOG.md" || true; } | cut -c4- | tr -d ' ')
 [ -n "$ver" ] || { echo "FAIL: no '## X.Y.Z' heading in CHANGELOG.md"; exit 1; }
 v="${ver//./\\.}"   # for a regex
 fail=0

@@ -6,8 +6,9 @@
   `scripts/release.py X.Y.Z` moves the Unreleased entries into a `## X.Y.Z` section and every
   starter and README pin to `@vX.Y.Z`, refusing (and changing nothing) when the version isn't
   newer, Unreleased is empty or the tag exists. On merge, `.github/workflows/release.yml`
-  checks the pins with `tests/release.sh` and creates the `vX.Y.Z` tag and release, with
-  that section as its notes; it never moves a tag. `tests/release.sh` takes an optional tree
+  finds the commit that introduced the heading, checks its pins with `tests/release.sh`, and
+  creates the `vX.Y.Z` tag on it and the release, with that section as its notes; it never
+  moves a tag. `tests/release.sh` takes an optional tree
   to check. This repository's own process only: callers need no change.
 
 - **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they

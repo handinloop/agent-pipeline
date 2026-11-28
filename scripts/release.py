@@ -25,7 +25,7 @@ import sys
 
 PIN = re.compile(r"(handinloop/agent-pipeline/\.github/workflows/[a-z-]+\.yml)@[^\s'\"]+")
 SUCH_AS = re.compile(r"such as `@v[0-9]+\.[0-9]+\.[0-9]+`")
-HEADING = re.compile(r"^## ([0-9]+)\.([0-9]+)\.([0-9]+)\b", re.M)
+HEADING = re.compile(r"^## ([0-9]+)\.([0-9]+)\.([0-9]+)(?= |$)", re.M)   # as tests/release.sh reads it
 UNRELEASED = re.compile(r"^## Unreleased[ \t]*\n", re.M)
 
 
@@ -34,10 +34,21 @@ class Refused(Exception):
 
 
 def version(s):
-    m = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", s)
+    m = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", s)   # no leading zeros
     if not m:
         raise Refused(f"{s!r} is not X.Y.Z")
     return tuple(int(x) for x in m.groups())
+
+
+def read(path):
+    """The file's text with its line endings as they are, so a CR is seen and refused."""
+    with open(path, encoding="utf-8", newline="") as fh:
+        return fh.read()
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
 
 
 def tag_exists(root, tag):
@@ -58,7 +69,9 @@ def prepare(root, ver):
     """{path: new text} for the release, or Refused."""
     want = version(ver)
     log_path = root / "CHANGELOG.md"
-    log = log_path.read_text(encoding="utf-8")
+    log = read(log_path)
+    if "\r" in log:
+        raise Refused("CHANGELOG.md has CR line endings; convert it to LF first")
     m = UNRELEASED.search(log)
     if not m:
         raise Refused("CHANGELOG.md has no `## Unreleased` heading")
@@ -79,7 +92,9 @@ def prepare(root, ver):
     out = {log_path: log[:m.start()] + f"## Unreleased\n\n## {ver}\n\n{entries}\n\n" + log[body_end:]}
     files = sorted((root / "starter" / ".github" / "workflows").glob("*.yml")) + [root / "README.md"]
     for f in files:
-        text = f.read_text(encoding="utf-8")
+        text = read(f)
+        if "\r" in text:
+            raise Refused(f"{f.relative_to(root)} has CR line endings; convert it to LF first")
         new = PIN.sub(lambda p: f"{p.group(1)}@v{ver}", text)
         if f.name == "README.md":
             new = SUCH_AS.sub(f"such as `@v{ver}`", new)
@@ -99,14 +114,14 @@ def main(argv=None):
     except Refused as e:
         print(f"release: refused: {e}. Nothing was changed.", file=sys.stderr)
         return 1
-    before = {p: p.read_text(encoding="utf-8") for p in changes}
+    before = {p: read(p) for p in changes}
     for p, text in changes.items():
-        p.write_text(text, encoding="utf-8")
+        write(p, text)
     check = root / "tests" / "release.sh"
     r = subprocess.run(["bash", str(check), str(root)])
     if r.returncode != 0:
         for p, text in before.items():
-            p.write_text(text, encoding="utf-8")
+            write(p, text)
         print("release: tests/release.sh failed on the result, so every file was put back.", file=sys.stderr)
         return 1
     print(f"release: prepared v{a.version} in {len(changes)} files. Commit them, open the pull "

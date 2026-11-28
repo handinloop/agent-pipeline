@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0
+
 - **A release pull request can be opened from GitHub**: Actions → **release-prepare** →
   Run workflow, with the version. It runs `scripts/release.py`, commits the result on
   `release/vX.Y.Z` as a release App's bot, and opens the pull request, so CI runs on it

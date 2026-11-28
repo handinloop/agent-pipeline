@@ -192,7 +192,7 @@ jobs:
 
   setup:                    # runs no agent code: says on the pull request that the credential is missing
     needs: review
-    if: always() && needs.review.outputs.setup != ''
+    if: needs.review.result == 'success' && needs.review.outputs.setup != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -213,10 +213,12 @@ jobs:
           # One note per thread: not again while it is still the latest comment there.
           m='<!-- agent:setup-missing v1 -->'
           if [[ "$TELL" =~ ^[0-9]+$ ]]; then
-            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r 'add // [] | last | .body // ""')
+            # Only github-actions[bot]'s own unedited note counts: anyone can post the marker.
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r \
+              'add // [] | last // {} | if .user.login == "github-actions[bot]" and .created_at == .updated_at then .body else "" end')
             if [[ "$last" != "$m"* ]]; then
               msg="$m **Not started:** the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $SETUP."
-              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL (re-running only the failed ones repeats this note)."
+              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
               printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
             fi
           fi

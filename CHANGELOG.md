@@ -15,6 +15,13 @@
   `agent:build` is still refused as before, and a read-role label is still ignored. Callers
   need no change: each already grants `issues: write` and, where the stage comments on a PR,
   `pull-requests: write`. The `-wif` copies have no setup job.
+  - **QA** without a credential used to fail `review` and then escalate: `publish` took
+    `agent:qa` off, added `needs-human:blocked` and posted "QA stopped". Now `publish` is
+    skipped, so `agent:qa` stays on the PR with the note beside it; once a secret is set,
+    re-run the run's jobs. A write-role person's `agent:qa` is ignored as it should be,
+    where before a missing credential let it escalate the PR.
+  - **The CI fixer** checks the credential after its "branch moved on" and
+    `needs-human:blocked` checks, so it still stays quiet on a PR a person owns.
 
 ## 0.5.0
 

@@ -78,7 +78,7 @@ def convert(name, src):
     t = sub_once(t, r'^( +)if (?:\[ "\$ok" = true \] && )?\[ "\$HAS_OAUTH" = "\$HAS_KEY" \]; then\n(?:.*\n)*?\1fi\n', "", "the credential check")
     # The setup job that says a credential is missing, and the outputs that start it.
     if name != "jira-scoper.yml":
-        t = sub_once(t, r"^  setup: .*\n(?:.+\n)*\n", "", "the setup job")
+        t = sub_once(t, r"^  setup: .*\n(?:(?!  [a-z][a-z-]*:).*\n)*", "", "the setup job")
         t = sub_once(t, r"^      setup: \$\{\{ steps\.\w+\.outputs\.setup \}\}\n"
                         r"      tell: \$\{\{ steps\.\w+\.outputs\.tell \}\}\n", "", "the setup outputs")
     # The action's credential.

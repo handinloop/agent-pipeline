@@ -9,8 +9,9 @@ are three ways to give it a credential:
   workflows. Prefer it for an organisation.
 - **A Claude Platform API key** (Option 2), or **a subscription token** (Option 1), stored
   as an Actions secret. Use the ordinary workflows, and give your repository **exactly
-  one** of these secrets. The route job of each workflow fails with a clear error if
-  neither or both are set.
+  one** of these secrets. If neither or both are set, a workflow started by a label or a
+  failed CI run posts a "Not started" note on the issue or pull request saying so, and
+  fails.
 
 | Secret | What it is | Usage is billed to |
 | --- | --- | --- |

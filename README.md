@@ -22,14 +22,15 @@ agent:scoping ──scoper──► needs-human:spec-approval ──PERSON adds 
 The issue's labels are the state machine. Agents only ever move work *into* a
 `needs-human:*` state; a person moves it out.
 
-Every agent workflow runs as three jobs: **route → agent → publish**. The route and
-publish jobs run no agent code: they check who asked, record approvals, post results and
+Every agent workflow runs as three jobs: **route → agent → publish**, and a fourth,
+**setup**, only to say the Claude credential is missing. The route, publish and setup
+jobs run no agent code: they check who asked, record approvals, post results and
 move labels. The agent job gets only what it needs to do its work. Three identities keep
 that separation enforceable:
 
 | Identity | Exists in | Trusted for |
 | --- | --- | --- |
-| `github-actions[bot]` (the job's `GITHUB_TOKEN`) | route and publish jobs only | the only author routing trusts: spec approvals, QA verdicts, escalations |
+| `github-actions[bot]` (the job's `GITHUB_TOKEN`) | route, publish and setup jobs only | the only author routing trusts: spec approvals, QA verdicts, escalations |
 | Router GitHub App | route and publish jobs only | labels, so the next workflow starts |
 | Builder GitHub App (Contents + Pull requests, no Issues, no Workflows) | agent jobs that write code | nothing |
 

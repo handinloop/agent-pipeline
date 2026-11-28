@@ -3,7 +3,8 @@
 # first `## X.Y.Z` heading), so a tagged release's starter pins itself. v0.4.0 and v0.5.0
 # shipped a starter pinning @v0.3.0.
 set -euo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)"
+# Usage: tests/release.sh [root]   (root: the tree to check; default this repository)
+root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 ver=$({ grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$root/CHANGELOG.md" || true; } | cut -c4-)
 [ -n "$ver" ] || { echo "FAIL: no '## X.Y.Z' heading in CHANGELOG.md"; exit 1; }
 v="${ver//./\\.}"   # for a regex

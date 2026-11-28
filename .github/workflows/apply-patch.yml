@@ -200,9 +200,14 @@ jobs:
             if git merge-base --is-ancestor "refs/remotes/origin/$DEFAULT" HEAD; then
               refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
             fi
-            # A branch's own merge attribute (merge=union, merge=ours) would decide conflicts
-            # this is meant to refuse.
-            if git diff "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
+            # A branch's own merge attribute (merge=union, built in) would decide conflicts this
+            # is meant to refuse. --text: the branch's own attributes (`.gitattributes -diff`,
+            # `binary`) or a NUL byte would otherwise turn the diff into "Binary files differ",
+            # with no line to read; no external diff or textconv either. grep -a for the same
+            # reason; [[:space:]] covers the \r that git also splits attributes on.
+            if git diff --text --no-ext-diff --no-textconv --no-renames --no-color \
+                 "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' \
+                 | grep -aqE '^\+.*[[:space:]][!-]?merge([[:space:]=]|$)'; then
               refuse "\`$BRANCH\` changes a \`merge\` attribute in \`.gitattributes\`, which could resolve conflicts silently. Merge it by hand and push."
             fi
             if ! g merge --no-ff --no-commit "refs/remotes/origin/$DEFAULT" > "$W/err" 2>&1; then

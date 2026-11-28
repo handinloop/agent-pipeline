@@ -123,6 +123,28 @@ echo main > "$T/up/a.txt"; git -C "$T/up" commit -qam main2; git -C "$T/work/bra
 run_step "$wf" "Apply the patch, or merge the default branch" branch
 expect "merge: a branch's own merge attribute is refused" '! ok && grep -q "merge\` attribute" <<< "$(reason)"'
 
+# The same, hidden from a plain `git diff`: each must still be refused (agent-pipeline#31).
+attrs_case() { # name, then the printf format and arguments of the branch's .gitattributes
+  local name=$1; shift
+  check merge-main alice User; repos
+  mkdir -p "$T/work/branch/d"
+  # shellcheck disable=SC2059  # the format is the case's
+  printf "$@" > "$T/work/branch/d/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs
+  echo main > "$T/up/a.txt"; git -C "$T/up" commit -qam main2; git -C "$T/work/branch" fetch -q origin
+  run_step "$wf" "Apply the patch, or merge the default branch" branch
+  expect "merge: $name" '! ok && grep -q "merge\` attribute" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ]'
+}
+attrs_case "a nested file whose own diff is off (.gitattributes -diff) is still read" '.gitattributes -diff\n/a.txt merge=union\n'
+attrs_case "a NUL byte in the file doesn't hide it" '# \000\n/a.txt merge=union\n'
+attrs_case "binary on the file doesn't hide it" '.gitattributes binary\n/a.txt merge=union\n'
+attrs_case "a carriage return as the separator doesn't hide it" '/a.txt\rmerge=union\n'
+
+check merge-main alice User; repos
+printf '* text=auto\nmerge.txt text\n' > "$T/work/branch/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs
+echo b > "$T/up/b.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2; git -C "$T/work/branch" fetch -q origin
+run_step "$wf" "Apply the patch, or merge the default branch" branch
+expect "merge: a .gitattributes with no merge attribute still merges" 'ok && [ -f "$T/work/branch/.git/MERGE_HEAD" ]'
+
 # Lint: a stand-in actionlint; its findings are quoted fenced, and refuse (green).
 lint() { # exit-code output
   check apply-patch alice User "[$c_good]"; repos

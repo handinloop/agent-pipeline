@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`merge-main` reads a branch's `.gitattributes` as text.** Its refusal of a branch that
+  adds a `merge` attribute could be bypassed: the branch's own `.gitattributes -diff` (or
+  `binary`, or a NUL byte in the file) made the check's `git diff` print "Binary files
+  differ", so a `merge=union` beside it went unseen and a conflict merged silently. The
+  check now diffs with `--text` (and no external diff or textconv), and also catches
+  `!merge`. Callers need no change.
+
 ## 0.7.3
 
 - **A router App token that can't be minted is said on the issue or PR** (#9). An empty

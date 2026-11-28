@@ -7,7 +7,28 @@
   `release/vX.Y.Z` as a release App's bot, and opens the pull request, so CI runs on it
   (one made with `GITHUB_TOKEN` would start none). It needs a GitHub App with Contents and
   Pull requests write, in `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` of a
-  `release` environment limited to the default branch (CONTRIBUTING "Releases"). This repository's own process only: callers need no change.
+  `release` environment limited to the default branch (CONTRIBUTING "Releases"). This
+  repository's own process only: callers need no change.
+
+## 0.6.0
+
+**Tagged before this section existed.** `v0.6.0` was created directly on #17's merge
+(`fd48141`), without the release pull request, so at that tag these entries are still under
+Unreleased and the starter callers and README pin `@v0.5.0`. The workflows at the tag are
+the ones described here. A caller copied from the `v0.6.0` starter should pin `@v0.6.0`
+(or `fd48141`) itself.
+
+- **Private repositories: the builder, CI fixer, QA and `spec / pin` fetch with the job's
+  token.** Their checkouts keep no credentials (`persist-credentials: false`), and the
+  `git fetch` that followed went out anonymously, which a private repository refuses. On
+  handinloop/books the builder refused every approval as "no branch agent/issue-150",
+  though the branch was there. QA, the CI fixer and `spec / pin` (on an approved agent PR)
+  would have failed the same way. Each fetch now sends the step's `GITHUB_TOKEN` as an HTTP
+  header through the environment, as `apply-patch` already did for its push: it is never
+  written to `.git/config`. The header is built with `base64 | tr -d '\n'`, not GNU-only
+  `base64 -w0`, so QA's job (and `apply-patch`'s) also works on a macOS self-hosted runner.
+  Callers need no change. `tests/fetch-auth.sh` fails on any workflow that fetches another
+  way, and the route and spec-pin tests check the token reaches the fetch.
 
 - **Releases are prepared by a script and tagged by a workflow** (#15).
   `scripts/release.py X.Y.Z` moves the Unreleased entries into a `## X.Y.Z` section and every
@@ -18,7 +39,7 @@
   moves a tag. `tests/release.sh` takes an optional tree
   to check. This repository's own process only: callers need no change.
 
-- **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they
+- **The starter callers and README pin `@v0.5.0`** (at the time; `@v0.6.0` now), and `tests/release.sh` checks that they
   pin the newest release in this file. `v0.4.0` and `v0.5.0` shipped their starter pinning
   `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their
   `agent-ci-required.yml` could never start, since v0.3.0 has no `ci-required.yml`.

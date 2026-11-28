@@ -130,6 +130,14 @@ jobs:
           R="$GITHUB_REPOSITORY"
           # role_name, not permission: the legacy `permission` field reports maintain as write.
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          # git fetch with this job's token, through the environment, never written to .git/config:
+          # the checkout keeps no credentials, and a private repository refuses an anonymous fetch.
+          fetch() {
+            local auth; auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git fetch "$@"
+          }
           git config remote.origin.tagOpt --no-tags
           git for-each-ref --format='delete %(refname)' refs/tags | git update-ref --stdin
           comments() { gh api --paginate "repos/$R/issues/$1/comments?per_page=100" | jq -s 'add // []'; }
@@ -170,7 +178,7 @@ jobs:
             if [ "$blocked" = 0 ] && [ -n "$at" ]; then
               refuse "agent/issue-$n is already built: its pull request is at \`$at\`. To build it again, add \`needs-human:blocked\` to the issue, then re-add \`agent:build\`."
             fi
-            git fetch --no-tags origin "+refs/heads/agent/issue-$n:refs/approve/head" || refuse "no branch agent/issue-$n."
+            fetch --no-tags origin "+refs/heads/agent/issue-$n:refs/approve/head" || refuse "no branch agent/issue-$n."
             sha=$(git rev-parse refs/approve/head)
             blob=$(git rev-parse "refs/approve/head:$spec" 2>/dev/null) || refuse "no $spec on agent/issue-$n."
             # The approval covers the branch as it was when the label went on: refuse if it moved after.

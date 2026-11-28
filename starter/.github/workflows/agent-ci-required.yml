@@ -8,6 +8,7 @@ on:
     workflows: [ci]              # the names of your CI workflows
     types: [requested, completed]
 permissions:
+  contents: read                 # ci-required.yml declares it at its top level
   actions: read
   statuses: write
 jobs:

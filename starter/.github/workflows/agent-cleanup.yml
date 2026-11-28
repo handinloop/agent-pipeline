@@ -4,6 +4,7 @@ on:
   pull_request:
     types: [closed]
 permissions:
+  contents: read                 # cleanup.yml declares it at its top level
   issues: write
 jobs:
   cleanup:

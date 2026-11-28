@@ -149,6 +149,30 @@ attrs_case "merge=union that only the checked-out file holds (working-tree-encod
   "printf 'd/.gitattributes working-tree-encoding=IBM037\n' > .gitattributes; printf 'a.txt merge=union\n' > d/.gitattributes"
 expect "...that one is refused as a conflict, naming the file" 'grep -qF "conflicts in \`d/a.txt\`" <<< "$(reason)"'
 
+# Attributes that come from the default branch, so no added line in the branch's diff shows
+# them: the default branch's $2 is merged into the branch first, then the branch runs $3, and
+# both sides change a.txt. Only the info/attributes override stops these, as a conflict.
+from_main_case() { # name main-attributes branch-script
+  check merge-main alice User; repos
+  printf "$2" > "$T/up/.gitattributes"; git -C "$T/up" add -A; git -C "$T/up" commit -qm attrs
+  git -C "$T/work/branch" pull -q --no-rebase origin main
+  ( cd "$T/work/branch" && echo branch > a.txt && eval "$3" ) || fail=1
+  git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm branch
+  echo main > "$T/up/a.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2
+  git -C "$T/work/branch" fetch -q origin
+  run_step "$wf" "Apply the patch, or merge the default branch" branch
+  expect "merge: $1" '! ok && grep -qF "conflicts in \`a.txt\`" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ] && [ "$(cat "$T/work/branch/a.txt")" = branch ]'
+}
+# The branch keeps a merge=union the default branch has since removed.
+from_main_case "merge=union the branch inherited, since removed on the default branch" 'a.txt merge=union\n' \
+  "git -C \"\$T/up\" rm -q .gitattributes && git -C \"\$T/up\" commit -qm 'drop attrs'"
+# The branch deletes the line that overrode the default branch's merge=union.
+from_main_case "a deleted line that overrode merge=union" '* merge=union\na.txt merge=text\n' \
+  "printf '* merge=union\\n' > .gitattributes"
+# The branch uses a macro the default branch defined: its own line never says "merge".
+from_main_case "a macro defined on the default branch" '[attr]u merge=union\n' \
+  "printf '[attr]u merge=union\\na.txt u\\n' > .gitattributes"
+
 check merge-main alice User; repos
 printf '* text=auto\nmerge.txt text\n' > "$T/work/branch/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs
 echo b > "$T/up/b.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2; git -C "$T/work/branch" fetch -q origin

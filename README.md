@@ -75,14 +75,14 @@ Your caller workflows reference this repository by tag:
 ```yaml
 jobs:
   builder:
-    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.7.0
+    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.7.1
     with:
       builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
       # …
     secrets: inherit
 ```
 
-Callers pin a release tag, such as `@v0.7.0`; there is no moving `@v0` tag. Read the
+Callers pin a release tag, such as `@v0.7.1`; there is no moving `@v0` tag. Read the
 [CHANGELOG](CHANGELOG.md) before you move to a new release: some need caller changes.
 For the strongest pinning, use the release's commit SHA instead.
 While this repository is private, its **Settings → Actions → General → Access** must allow

@@ -1,0 +1,121 @@
+# This repository's own release: opens the release pull request, started by hand.
+#
+# Actions → release-prepare → Run workflow, on main, with the version. It runs
+# scripts/release.py X.Y.Z (the same refusals: a version that isn't newer, an empty
+# Unreleased, a tag that exists), commits the result as one commit on release/vX.Y.Z as the
+# release App's bot, and opens the pull request with that CHANGELOG section as its body. A
+# person reviews and merges it (a merge commit or a squash); release.yml then tags it.
+#
+# The push and the pull request use a GitHub App's token, not GITHUB_TOKEN: a pull request
+# opened with GITHUB_TOKEN starts no workflow, so CI would never run on it. The App needs
+# Contents and Pull requests write on this repository only (the release edits starter/,
+# not .github/workflows/), with its Client ID in the variable RELEASE_APP_CLIENT_ID and its
+# key in the secret RELEASE_APP_PRIVATE_KEY, both in the `release` environment, whose
+# deployment branches are the default branch only. That environment is the boundary, not
+# the `where` job's check: a dispatch runs the workflow file from the branch it was started on, so
+# a repository secret would reach any branch's edited copy. Its token is minted only after
+# the script has succeeded, and given to the push step only. CONTRIBUTING.md "Releases".
+name: release-prepare
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The release, X.Y.Z (no "v"). Choosing it is yours: does it change what callers must do?'
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: release-prepare-${{ inputs.version }}   # one run per version; other versions don't queue behind it
+  cancel-in-progress: false
+jobs:
+  # Says why, instead of a silent "skipped", when started from another branch.
+  where:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Started from the default branch
+        env:
+          REF: ${{ github.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$REF" != "refs/heads/$DEFAULT" ]; then
+            echo "::error::Start release-prepare from $DEFAULT, not $REF."; exit 1
+          fi
+  prepare:
+    needs: where
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The App's key is a secret of this environment, which only the default branch may use.
+    environment: release
+    permissions:
+      contents: read        # the checkout and the tag check; the push is the App's
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0        # the tags, for the script's "tag exists" refusal
+      - name: Prepare the release
+        env:
+          VERSION: ${{ inputs.version }}
+          TOKEN: ${{ github.token }}   # read-only: lets the script ask origin about the tag
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != true ]; then
+            echo "::error::The release App isn't set up: RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY in the 'release' environment (CONTRIBUTING.md \"Releases\")."; exit 1
+          fi
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n'); echo "::add-mask::$auth"
+          # Through the environment, never written to .git/config.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          # The script checks the version's shape, so it is safe in a branch name after this.
+          python3 scripts/release.py "$VERSION"
+          # Found: the branch exists. A 404: it doesn't. Anything else: it couldn't be told.
+          if GH_TOKEN=$TOKEN gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/v$VERSION" > /dev/null 2> "$RUNNER_TEMP/branch.err"; then
+            echo "::error::A branch release/v$VERSION already exists. Close its pull request and delete the branch, or merge it."; exit 1
+          elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/branch.err"; then
+            cat "$RUNNER_TEMP/branch.err"; echo "::error::Couldn't tell whether release/v$VERSION exists."; exit 1
+          fi
+      # The token exists only from here, once the release is prepared.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push and open the pull request
+        env:
+          VERSION: ${{ inputs.version }}
+          PUSH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"; branch="release/v$VERSION"
+          bot_id=$(GH_TOKEN=$PUSH_TOKEN gh api "users/$SLUG%5Bbot%5D" --jq .id)
+          git switch -q -c "$branch"
+          GIT_AUTHOR_NAME="${SLUG}[bot]" GIT_AUTHOR_EMAIL="$bot_id+${SLUG}[bot]@users.noreply.github.com" \
+            GIT_COMMITTER_NAME="${SLUG}[bot]" GIT_COMMITTER_EMAIL="$bot_id+${SLUG}[bot]@users.noreply.github.com" \
+            git commit -qam "Release $VERSION" -m "Prepared by scripts/release.py, started by @$ACTOR."
+          # Create only: the lease's empty value means "the branch must not exist yet", so a
+          # branch that appeared meanwhile is refused, even one a plain push would fast-forward.
+          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 | tr -d '\n'); echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push -q --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          { echo "Release $VERSION, prepared by \`scripts/release.py\` (started by @$ACTOR)."
+            echo
+            echo "Merge it with a **merge commit or a squash**, not a rebase. \`release.yml\` then tags the merge \`v$VERSION\` and creates the release with these notes:"
+            echo
+            awk -v h="## $VERSION" '
+              $0 == h { on = 1; next }
+              on && /^## / { exit }
+              on { print }' CHANGELOG.md; } > "$RUNNER_TEMP/body.md"
+          url=$(GH_TOKEN=$PUSH_TOKEN gh pr create -R "$R" --base "$DEFAULT" --head "$branch" \
+            --title "Release $VERSION" --body-file "$RUNNER_TEMP/body.md")
+          echo "Opened ${url:-the release pull request} for v$VERSION." >> "$GITHUB_STEP_SUMMARY"

@@ -193,9 +193,12 @@ jobs:
             ./.agent-out/verdict.md. Do not post comments.
           claude_args: |
             --model ${{ inputs.model }}
+            # Allow rules decide, in every job: claude-code-action picks auto mode unless
+            # allowed_bots is set, and auto mode can allow what no rule names.
+            --permission-mode default
             --max-turns ${{ inputs.max-turns }}
             --add-dir ${{ runner.temp }}/in
-            --allowedTools "Read,Grep,Glob,Write(./.agent-out/verdict.md)"
+            --allowedTools "Read,Grep,Glob,Edit(./.agent-out/verdict.md)"
             --disallowedTools "Agent,Task,Monitor,Bash"
       - name: Keep a scrubbed transcript
         if: always() && steps.gate.outputs.ok == 'true'

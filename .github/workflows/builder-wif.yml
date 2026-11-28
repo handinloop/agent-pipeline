@@ -295,6 +295,9 @@ jobs:
             If blocked, write the escalation template (no marker line) to ./.agent-out/escalation.md and stop.
           claude_args: |
             --model ${{ inputs.model }}
+            # Allow rules decide, in every job: claude-code-action picks auto mode unless
+            # allowed_bots is set, and auto mode can allow what no rule names.
+            --permission-mode default
             --max-turns ${{ inputs.max-turns }}
             --add-dir ${{ runner.temp }}/in
             --allowedTools "Read,Write,Edit,Grep,Glob,Bash(git:*),Bash(gh pr create:*),Bash(gh pr edit:*),${{ inputs.build-tools }}"

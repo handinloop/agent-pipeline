@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.2
+
 - **QA can write its verdict.** Its allow rule was `Write(./.agent-out/verdict.md)`, but
   Claude Code scopes file writes with `Edit(<path>)` rules (they cover the Write tool), and a
   `Write(<path>)` rule grants nothing. QA passes `allowed_bots`, so claude-code-action runs it

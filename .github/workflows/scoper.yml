@@ -190,6 +190,54 @@ jobs:
             --add-dir ${{ runner.temp }}/in
             --allowedTools "Read,Grep,Glob,Write(./.agent-out/spec.md),Write(./.agent-out/escalation.md)"
             --disallowedTools "Agent,Task,Monitor,Bash"
+      - name: Keep a scrubbed transcript
+        if: always()
+        continue-on-error: true
+        env:
+          IN: ${{ steps.claude.outputs.execution_file }}
+          T1: ${{ github.token }}
+        run: |
+          [ -n "$IN" ] && [ -f "$IN" ] || exit 0
+          mkdir -p "$RUNNER_TEMP/transcript" "$RUNNER_TEMP/diag"
+          # The transcript, scrubbed, for a person to read (diag.json, the refused tool calls and
+          # the agent's last message, is what QA's publish quotes; here it rides along unused).
+          # Anthropic credentials match the sk-ant- pattern, so no secret is named here.
+          /usr/bin/python3 -I - "$IN" "$RUNNER_TEMP/transcript/transcript.json" "$RUNNER_TEMP/diag/diag.json" <<'PY'
+          import json, os, re, sys
+          s = open(sys.argv[1]).read()
+          t = os.environ.get("T1")
+          if t:
+              s = s.replace(t, "***")
+          s = re.sub(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*", "***", s)
+          s = re.sub(r"sk-ant-[A-Za-z0-9_-]{10,}", "***", s)
+          open(sys.argv[2], "w").write(s)
+          try:
+              data = json.loads(s)
+          except ValueError:
+              data = []
+          msgs = data if isinstance(data, list) else (data.get("messages") or []) if isinstance(data, dict) else []
+          msgs = [m for m in msgs if isinstance(m, dict)]
+          result = ([m for m in msgs if m.get("type") == "result"] or [{}])[-1]
+          denials = [{"tool": str(d.get("tool_name", "?")), "input": json.dumps(d.get("tool_input", {}))[:300]}
+                     for d in (result.get("permission_denials") or []) if isinstance(d, dict)]
+          last = result.get("result") if isinstance(result.get("result"), str) else ""
+          if not last.strip():
+              for m in reversed(msgs):
+                  content = (m.get("message") or {}).get("content") if m.get("type") == "assistant" else None
+                  texts = [b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text"]
+                  if any(x.strip() for x in texts):
+                      last = "\n".join(texts)
+                      break
+          json.dump({"denials": denials, "last": last[:2000]}, open(sys.argv[3], "w"))
+          PY
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-transcript-scoper-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transcript/
+          retention-days: 7
+          if-no-files-found: ignore
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

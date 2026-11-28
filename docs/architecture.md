@@ -89,7 +89,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
 | A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
 | Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection. Both limits count records the agent can't touch: QA rounds are the router App's `agent:qa` label events on the PR, CI-fix attempts its `agent:ci-fix` label events on the issue (the builder App has no Issues permission) |
-| Secrets leak through agent output | the deny rules make reading the environment and `/proc` harder (they don't stop an allowed interpreter: `python3`, `node`, `npm`, `npx`, `go` or `make` in the builder's default tools reads both); what bounds a leak is each token's scope and that publish jobs scan everything they post for secret patterns, and the builder's transcript is scrubbed |
+| Secrets leak through agent output | the deny rules make reading the environment and `/proc` harder (they don't stop an allowed interpreter: `python3`, `node`, `npm`, `npx`, `go` or `make` in the builder's default tools reads both); what bounds a leak is each token's scope and that publish jobs scan everything they post for secret patterns, and the builder's, scoper's and QA's transcripts are scrubbed |
 
 ## What is left over
 
@@ -136,7 +136,10 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
   trusts (`…:ref:refs/heads/<default branch>`), so a role trusted by repository and
   branch is within an agent's reach: trust deploy roles by environment or by
   `job_workflow_ref` instead (docs/authentication.md, Option 3).
-- **Transcripts** are kept only by the builder job today.
+- **Transcripts** are kept, scrubbed, by the builder, scoper and QA jobs, as the run's
+  `agent-transcript-<stage>-*` artifact for 7 days. When QA writes no verdict, its "quiet run"
+  escalation quotes the tool calls the agent was refused and its last message. The CI fixer
+  keeps none yet.
 - **The person landing a patch decides on what they read.** `apply-patch` guarantees the
   bytes match the comment they were shown, not that the change is safe; read workflow
   diffs as carefully as any other change to CI.

@@ -135,9 +135,17 @@ jobs:
           R="$GITHUB_REPOSITORY"
           n=${BRANCH#agent/issue-}
           [[ "$n" =~ ^[0-9]+$ ]] || { echo "::error::unexpected branch name"; exit 1; }
+          # git fetch with this job's token, through the environment, never written to .git/config:
+          # the checkout keeps no credentials, and a private repository refuses an anonymous fetch.
+          fetch() {
+            local auth; auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git fetch "$@"
+          }
           git config remote.origin.tagOpt --no-tags
           git for-each-ref --format='delete %(refname)' refs/tags | git update-ref --stdin
-          git fetch --no-tags origin "+refs/pull/$PR/head:refs/pr/head"
+          fetch --no-tags origin "+refs/pull/$PR/head:refs/pr/head"
           echo "sha=$(git rev-parse refs/pr/head)" >> "$GITHUB_OUTPUT"
           in="$RUNNER_TEMP/in"; mkdir -p "$in/pr" "$in/e2e"
           git archive refs/pr/head | tar -x -C "$in/pr"

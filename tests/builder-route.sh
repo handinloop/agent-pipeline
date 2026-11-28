@@ -38,6 +38,7 @@ refused() { # $1 the reason the refusal must give
 new_case; repo
 approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
 expect "push before the label: approved, recorded with the head" '[ "$rc" = 0 ] && recorded && grep -qx go=true "$T/output"'
+expect "the branch is fetched with the job's token, not anonymously" 'fetched_with_token'
 
 new_case; repo
 approve 2026-11-27T10:05:00Z 2026-11-27T10:05:00Z

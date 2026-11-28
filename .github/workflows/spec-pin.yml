@@ -75,8 +75,16 @@ jobs:
           if [ -z "$rec" ]; then echo "Not approved yet: nothing to pin."; exit 0; fi
           blob=$(sed -n 's/.* blob=\([0-9a-f]\{40\}\) -->.*/\1/p' <<< "$rec")
           [ -n "$blob" ] || { echo "::error::The approval record on #$n is unreadable."; exit 1; }
+          # git fetch with this job's token, through the environment, never written to .git/config:
+          # the checkout keeps no credentials, and a private repository refuses an anonymous fetch.
+          fetch() {
+            local auth; auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git fetch "$@"
+          }
           git config remote.origin.tagOpt --no-tags
-          git fetch --no-tags --depth 1 origin "+refs/pull/$PR/head:refs/pr/head"
+          fetch --no-tags --depth 1 origin "+refs/pull/$PR/head:refs/pr/head"
           now=$(git rev-parse "refs/pr/head:$SPEC_DIR/issue-$n.md" 2>/dev/null || echo gone)
           if [ "$now" = "$blob" ]; then echo "The spec is the one a person approved."; exit 0; fi
           gh issue edit "$n" -R "$GITHUB_REPOSITORY" --add-label needs-human:blocked

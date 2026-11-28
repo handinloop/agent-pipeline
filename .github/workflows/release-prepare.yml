@@ -10,8 +10,11 @@
 # opened with GITHUB_TOKEN starts no workflow, so CI would never run on it. The App needs
 # Contents and Pull requests write on this repository only (the release edits starter/,
 # not .github/workflows/), with its Client ID in the variable RELEASE_APP_CLIENT_ID and its
-# key in the secret RELEASE_APP_PRIVATE_KEY. Its token is minted only after the script has
-# succeeded, and given to the push step only. CONTRIBUTING.md "Releases".
+# key in the secret RELEASE_APP_PRIVATE_KEY, both in the `release` environment, whose
+# deployment branches are the default branch only. That environment is the boundary, not
+# the `where` job's check: a dispatch runs the workflow file from the branch it was started on, so
+# a repository secret would reach any branch's edited copy. Its token is minted only after
+# the script has succeeded, and given to the push step only. CONTRIBUTING.md "Releases".
 name: release-prepare
 on:
   workflow_dispatch:
@@ -23,13 +26,28 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-prepare
+  group: release-prepare-${{ inputs.version }}   # one run per version; other versions don't queue behind it
   cancel-in-progress: false
 jobs:
+  # Says why, instead of a silent "skipped", when started from another branch.
+  where:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Started from the default branch
+        env:
+          REF: ${{ github.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$REF" != "refs/heads/$DEFAULT" ]; then
+            echo "::error::Start release-prepare from $DEFAULT, not $REF."; exit 1
+          fi
   prepare:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: where
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The App's key is a secret of this environment, which only the default branch may use.
+    environment: release
     permissions:
       contents: read        # the checkout and the tag check; the push is the App's
     steps:
@@ -41,17 +59,26 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           TOKEN: ${{ github.token }}   # read-only: lets the script ask origin about the tag
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
+          if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != true ]; then
+            echo "::error::The release App isn't set up: RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY in the 'release' environment (CONTRIBUTING.md \"Releases\")."; exit 1
+          fi
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0); echo "::add-mask::$auth"
           # Through the environment, never written to .git/config.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           # The script checks the version's shape, so it is safe in a branch name after this.
           python3 scripts/release.py "$VERSION"
-          if git ls-remote --exit-code --heads origin "refs/heads/release/v$VERSION" > /dev/null; then
-            echo "::error::A branch release/v$VERSION already exists. Close its pull request and delete the branch, or merge it."; exit 1
-          fi
+          # 0: the branch exists; 2: it doesn't; anything else: origin couldn't be asked.
+          rc=0; git ls-remote --exit-code --heads origin "refs/heads/release/v$VERSION" > /dev/null || rc=$?
+          case "$rc" in
+            0) echo "::error::A branch release/v$VERSION already exists. Close its pull request and delete the branch, or merge it."; exit 1 ;;
+            2) ;;
+            *) echo "::error::Couldn't ask origin whether release/v$VERSION exists (git exit $rc)."; exit 1 ;;
+          esac
       # The token exists only from here, once the release is prepared.
       - id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

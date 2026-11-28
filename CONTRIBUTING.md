@@ -75,8 +75,13 @@ and keep moving and deleting them blocked.
 **The release App**, once, for **release-prepare**: a pull request opened with
 `GITHUB_TOKEN` starts no workflow, so CI would never run on it. Create a GitHub App with
 **Contents** and **Pull requests** read and write (nothing else: the release edits
-`starter/`, not `.github/workflows/`), no webhook, installed on this repository only. Put
-its Client ID in the Actions variable `RELEASE_APP_CLIENT_ID` and a private key in the
-secret `RELEASE_APP_PRIVATE_KEY`. Keep it off the branch ruleset's bypass list: its pull
-request still needs a person's review. Anyone with write access can start the workflow;
-what ships is still decided at that review and merge.
+`starter/`, not `.github/workflows/`), no webhook, installed on this repository only. In
+**Settings → Environments**, create an environment named `release` whose **Deployment
+branches and tags** are the default branch only, and put the App's Client ID in its
+variable `RELEASE_APP_CLIENT_ID` and a private key in its secret `RELEASE_APP_PRIVATE_KEY`.
+Not repository-level: a dispatch runs the workflow file from the branch it was started
+on, so anyone with write access could push an edited copy that prints a repository
+secret; an environment secret reaches only runs on the default branch. Keep the App off
+the branch ruleset's bypass list: its pull request still needs a person's review. Anyone
+with write access can start the workflow; what ships is still decided at that review and
+merge.

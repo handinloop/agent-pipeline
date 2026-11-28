@@ -6,8 +6,8 @@
   Run workflow, with the version. It runs `scripts/release.py`, commits the result on
   `release/vX.Y.Z` as a release App's bot, and opens the pull request, so CI runs on it
   (one made with `GITHUB_TOKEN` would start none). It needs a GitHub App with Contents and
-  Pull requests write, in `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`
-  (CONTRIBUTING "Releases"). This repository's own process only: callers need no change.
+  Pull requests write, in `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` of a
+  `release` environment limited to the default branch (CONTRIBUTING "Releases"). This repository's own process only: callers need no change.
 
 - **Releases are prepared by a script and tagged by a workflow** (#15).
   `scripts/release.py X.Y.Z` moves the Unreleased entries into a `## X.Y.Z` section and every

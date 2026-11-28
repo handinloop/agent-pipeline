@@ -156,5 +156,7 @@ forbid printing environment variables and the publish jobs scan output for secre
 ## Models and cost
 
 Each workflow has a `model` input. The defaults are a larger model for scoping, building
-and QA (where judgement matters) and a smaller one for the CI fixer. Lower `max-turns` and
+and QA (where judgement matters) and a smaller one for the CI fixer. **The defaults move
+with releases**: a release may point them at newer models, and the CHANGELOG says when.
+To keep one model across upgrades, set `model` in your callers. Lower `max-turns` and
 `timeout-minutes` cap each run. See docs/reference.md.

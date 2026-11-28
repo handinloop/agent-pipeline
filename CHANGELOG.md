@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The default `model` inputs move with releases** (#9). Today `claude-opus-5-5` for the
+  scoper, builder, QA and Jira scoper, and `claude-sonnet-5-5` for the CI fixer. A release
+  that changes one says so here; to keep a model across upgrades, set `model` in your
+  callers.
+- **Repository files** (#9): `.github/CODEOWNERS`, issue forms (bug, feature; blank issues
+  off, security reports sent to private advisories) and a pull request template that asks
+  about the gates and tokens a change touches.
 - **Keyless Claude auth: workload identity federation** (#12). `scoper-wif.yml`,
   `builder-wif.yml`, `qa-wif.yml`, `ci-fixer-wif.yml` and `jira-scoper-wif.yml` are the
   agent workflows with no Claude secret: four federation inputs instead, and

@@ -1,0 +1,15 @@
+# Code owners for handinloop/agent-pipeline. A person reviews every change.
+#
+# Name people (or teams of people) only, never a GitHub App or a machine account: an
+# approval that counts towards a merge must be a person's. GitHub reads this file from the
+# pull request's base branch, so a pull request can't change its own reviewers.
+
+*                                   @yongjacky
+
+# The trust boundary: what holds tokens, what the agents read as their rules, and what
+# checks everything else. Keep these with a maintainer as the project grows.
+/.github/workflows/                 @yongjacky
+/scripts/                           @yongjacky
+/starter/                           @yongjacky
+/SECURITY.md                        @yongjacky
+/docs/architecture.md               @yongjacky

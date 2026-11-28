@@ -170,7 +170,7 @@ jobs:
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
             --add-dir ${{ runner.temp }}/in
-            --allowedTools "Read,Grep,Glob,Write(./.agent-out/spec.md)"
+            --allowedTools "Read,Grep,Glob,Edit(./.agent-out/spec.md)"
             --disallowedTools "Agent,Task,Monitor,Bash"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

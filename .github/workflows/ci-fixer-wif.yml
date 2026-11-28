@@ -258,7 +258,7 @@ jobs:
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
             --add-dir ${{ runner.temp }}/in
-            --allowedTools "Read,Edit,Grep,Glob,Bash(git:*),Write(./.agent-out/escalation.md),${{ inputs.build-tools }}"
+            --allowedTools "Read,Edit,Grep,Glob,Bash(git:*),Edit(./.agent-out/escalation.md),${{ inputs.build-tools }}"
             --disallowedTools "Agent,Task,Monitor,Bash(git push --force:*),Bash(git push -f:*)"
       - if: always() && steps.fresh.outputs.stale == 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

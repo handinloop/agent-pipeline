@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **QA can write its verdict.** Its allow rule was `Write(./.agent-out/verdict.md)`, but
+  Claude Code scopes file writes with `Edit(<path>)` rules (they cover the Write tool), and a
+  `Write(<path>)` rule grants nothing. QA passes `allowed_bots`, so claude-code-action runs it
+  in the default permission mode rather than auto mode, and the write was refused: every QA run
+  on handinloop/books#151 reviewed the PR, then stopped with "quiet run: no verdict written"
+  (0.7.1's diagnostics named the refused `Write`). QA, the scoper, the Jira scoper and the CI
+  fixer now allow `Edit(./.agent-out/<file>)`; the scoper had worked only because its job runs
+  in auto mode. `tests/allowed-tools.sh` fails on any `Write(<path>)` rule and checks that each
+  stage's rules cover the file its prompt names. Callers need no change.
+
 ## 0.7.1
 
 - **A QA run that writes no verdict says why.** On handinloop/books#151 QA stopped twice

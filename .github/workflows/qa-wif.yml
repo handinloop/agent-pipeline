@@ -195,7 +195,7 @@ jobs:
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
             --add-dir ${{ runner.temp }}/in
-            --allowedTools "Read,Grep,Glob,Write(./.agent-out/verdict.md)"
+            --allowedTools "Read,Grep,Glob,Edit(./.agent-out/verdict.md)"
             --disallowedTools "Agent,Task,Monitor,Bash"
       - name: Keep a scrubbed transcript
         if: always() && steps.gate.outputs.ok == 'true'

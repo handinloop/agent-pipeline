@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A router App token that can't be minted is said on the issue or PR** (#9). An empty
+  `router-app-client-id`, a wrong `ROUTER_APP_PRIVATE_KEY` or an App not installed on the
+  repository failed the scoper's, builder's, QA's and CI fixer's publish jobs (and the CI
+  fixer's route) with only a red run. A step after each mint now posts one "Not done" note,
+  as `github-actions[bot]` with the job's own token, naming the input, the secret and the
+  installation, then stays red; it shares 0.6.0's setup-note marker, so it isn't repeated
+  while it's the latest comment. `tests/mint-note.sh` covers the note and checks every router
+  mint is followed by it. Callers need no change.
+
 ## 0.7.2
 
 - **QA can write its verdict.** Its allow rule was `Write(./.agent-out/verdict.md)`, but

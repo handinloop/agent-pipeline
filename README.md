@@ -5,10 +5,10 @@ requests, with a person at every gate. The agents scope, build, review and fix; 
 approve specs, merge and deploy.
 
 > **Status: v0.** The pipeline has run end to end on a real, private repository: an issue
-> was scoped, its spec approved, built, through CI and QA, and merged by a person. Inputs
-> and setup can still change between releases (read the [CHANGELOG](CHANGELOG.md)), and
-> every repository is different: dry-run it on yours (docs/setup.md, step 8) before you
-> rely on it.
+> was scoped, a person approved its spec, and the change was built, passed CI and QA, and
+> was merged by a person. Inputs and setup can still change between releases (read the
+> [CHANGELOG](CHANGELOG.md)), and every repository is different: dry-run it on yours
+> (docs/setup.md, step 8) before you rely on it.
 
 ## How it works
 

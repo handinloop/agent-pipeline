@@ -4,7 +4,8 @@
 
 - **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they
   pin the newest release in this file. `v0.4.0` and `v0.5.0` shipped their starter pinning
-  `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`.
+  `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their
+  `agent-ci-required.yml` could never start, since v0.3.0 has no `ci-required.yml`.
 
 ## 0.5.0
 

@@ -9,7 +9,7 @@ set -euo pipefail
 wf=.github/workflows/release-prepare.yml
 export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export VERSION TOKEN=t PUSH_TOKEN=app-secret SLUG=acme-release DEFAULT=main ACTOR=alice CLIENT_ID=123 HAS_KEY=true
-leak=$(printf 'x-access-token:%s' app-secret | base64 -w0)   # the token as git's auth header would carry it
+leak=$(printf 'x-access-token:%s' app-secret | base64 | tr -d '\n')   # the token as git's auth header would carry it
 
 entries='- **First change.** It does a thing.'
 # A scratch origin: this repository's starter, README, release script and pin check, a
@@ -76,11 +76,16 @@ origin; VERSION=0.6.0
 git -C "$O" tag v0.6.0 main
 run_step "$wf" "Prepare the release"
 expect "refuse a tag that exists on origin" '[ "$rc" != 0 ] && grep -q "v0.6.0 already exists" "$T/stdout"'
-# A release branch already there (an earlier run's pull request).
+# A release branch already there (an earlier run's pull request), asked of the API.
 origin; VERSION=0.6.0
-git -C "$O" branch release/v0.6.0 main
+fx "repos/o/r/git/ref/heads/release/v0.6.0" '{"ref":"refs/heads/release/v0.6.0"}'
 run_step "$wf" "Prepare the release"
 expect "refuse when release/v0.6.0 exists" '[ "$rc" != 0 ] && grep -q "already exists" "$T/stdout"'
+# A branch that can't be told (an error other than a 404) is never assumed absent.
+origin; VERSION=0.6.0
+fx "repos/o/r/git/ref/heads/release/v0.6.0" 'oops'; fx_exit "repos/o/r/git/ref/heads/release/v0.6.0" 1
+run_step "$wf" "Prepare the release"
+expect "an unreadable branch: red" '[ "$rc" != 0 ] && grep -q "Couldn.t tell whether release/v0.6.0 exists" "$T/stdout"'
 # The branch appears between the check and the push: never forced over.
 origin; VERSION=0.6.0
 run_step "$wf" "Prepare the release"

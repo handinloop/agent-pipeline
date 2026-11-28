@@ -66,19 +66,18 @@ jobs:
           if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != true ]; then
             echo "::error::The release App isn't set up: RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY in the 'release' environment (CONTRIBUTING.md \"Releases\")."; exit 1
           fi
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0); echo "::add-mask::$auth"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n'); echo "::add-mask::$auth"
           # Through the environment, never written to .git/config.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           # The script checks the version's shape, so it is safe in a branch name after this.
           python3 scripts/release.py "$VERSION"
-          # 0: the branch exists; 2: it doesn't; anything else: origin couldn't be asked.
-          rc=0; git ls-remote --exit-code --heads origin "refs/heads/release/v$VERSION" > /dev/null || rc=$?
-          case "$rc" in
-            0) echo "::error::A branch release/v$VERSION already exists. Close its pull request and delete the branch, or merge it."; exit 1 ;;
-            2) ;;
-            *) echo "::error::Couldn't ask origin whether release/v$VERSION exists (git exit $rc)."; exit 1 ;;
-          esac
+          # Found: the branch exists. A 404: it doesn't. Anything else: it couldn't be told.
+          if GH_TOKEN=$TOKEN gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/v$VERSION" > /dev/null 2> "$RUNNER_TEMP/branch.err"; then
+            echo "::error::A branch release/v$VERSION already exists. Close its pull request and delete the branch, or merge it."; exit 1
+          elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/branch.err"; then
+            cat "$RUNNER_TEMP/branch.err"; echo "::error::Couldn't tell whether release/v$VERSION exists."; exit 1
+          fi
       # The token exists only from here, once the release is prepared.
       - id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -105,7 +104,7 @@ jobs:
             git commit -qam "Release $VERSION" -m "Prepared by scripts/release.py, started by @$ACTOR."
           # Create only: the lease's empty value means "the branch must not exist yet", so a
           # branch that appeared meanwhile is refused, even one a plain push would fast-forward.
-          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0); echo "::add-mask::$auth"
+          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 | tr -d '\n'); echo "::add-mask::$auth"
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
             git push -q --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"

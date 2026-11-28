@@ -50,8 +50,9 @@ change alter inputs, secrets, labels or required setup? then callers need an
    starter caller's pin and README's example to `@vX.Y.Z`, and runs `tests/release.sh` on
    the result. It refuses, changing nothing, when X.Y.Z isn't greater than the newest
    release, when **Unreleased** is empty, or when the tag `vX.Y.Z` already exists.
-2. Merge the pull request with a merge commit or a squash. The tag goes on the commit that introduced the heading, so a
-   rebase merge of a release split over several commits would tag one without its pins.
+2. Merge the pull request with a merge commit or a squash. The tag goes on the commit
+   that introduced the heading, so a rebase merge of a release split over several commits
+   would tag one without its pins.
 3. `.github/workflows/release.yml` then tags `vX.Y.Z` on the commit that introduced the
    `## X.Y.Z` heading (the release merge, even when a later push's run is the one that
    tags it) and creates the GitHub release, with that commit's `## X.Y.Z` section as its

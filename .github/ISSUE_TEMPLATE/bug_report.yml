@@ -1,0 +1,69 @@
+name: Bug report
+description: A workflow, script or starter file does the wrong thing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A way for an agent or an outsider to pass a gate, reach a token, or change a protected
+        path or a workflow is a security report: use **Report a security vulnerability**
+        instead, never a public issue (SECURITY.md).
+
+        Don't paste secrets, private keys, tokens or a run's full transcript. Redact repository
+        and organisation names if they're private.
+  - type: input
+    id: release
+    attributes:
+      label: Release
+      description: The tag or commit your callers pin, e.g. `v0.3.0`.
+    validations:
+      required: true
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow
+      multiple: true
+      options:
+        - scoper
+        - builder
+        - qa
+        - ci-fixer
+        - risk-tier (protected-paths)
+        - spec-pin
+        - gate-handoff
+        - cleanup
+        - apply-patch
+        - jira-scoper
+        - a -wif.yml copy
+        - starter kit or scripts
+        - docs
+    validations:
+      required: true
+  - type: dropdown
+    id: credential
+    attributes:
+      label: Claude credential
+      options:
+        - API key
+        - Subscription token
+        - Workload identity federation
+        - Not relevant
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The label or event that started it, what the run did, and its link if you can share it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant log lines
+      description: From the route or publish job, redacted.
+      render: text

@@ -15,6 +15,31 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | --- | --- | --- |
 | `AGENT_PUSHER_PRIVATE_KEY` | no | Private key of the pusher GitHub App, as a secret of the environment above. |
 
+## `builder-wif.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
+| `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
+| `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
+| `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
+| `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
+| `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
+| `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
+| `max-turns` | number | no | `150` | Turn limit for one agent run. |
+| `timeout-minutes` | number | no | `60` | Time limit for the agent job. At most 60, the lifetime of the App token. |
+| `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. |
+| `setup-command` | string | no |  | Command run before the agent, e.g. "make agent-setup". Empty for none. |
+| `build-tools` | string | no | `Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)` | Extra --allowedTools entries for your stack, comma-separated. |
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
+| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+
 ## `builder.yml`
 
 | Input | Type | Required | Default | Description |
@@ -38,6 +63,30 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
 
+## `ci-fixer-wif.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
+| `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
+| `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
+| `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
+| `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
+| `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `model` | string | no | `claude-sonnet-5-5` | Claude model for the agent. |
+| `max-turns` | number | no | `40` | Turn limit for one agent run. |
+| `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
+| `setup-command` | string | no |  | Command run before the agent, e.g. "make agent-setup". Empty for none. |
+| `build-tools` | string | no | `Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)` | Extra --allowedTools entries for your stack, comma-separated. |
+| `max-attempts` | number | no | `3` | CI fix attempts per issue (the router App's agent:ci-fix labels on it, since the last Agent-Fix-Reset) before a person takes over. |
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
+| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+
 ## `ci-fixer.yml`
 
 | Input | Type | Required | Default | Description |
@@ -51,7 +100,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
 | `setup-command` | string | no |  | Command run before the agent, e.g. "make agent-setup". Empty for none. |
 | `build-tools` | string | no | `Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)` | Extra --allowedTools entries for your stack, comma-separated. |
-| `max-attempts` | number | no | `3` | CI fix attempts per branch before a person takes over. |
+| `max-attempts` | number | no | `3` | CI fix attempts per issue (the router App's agent:ci-fix labels on it, since the last Agent-Fix-Reset) before a person takes over. |
 
 | Secret | Required | Description |
 | --- | --- | --- |
@@ -59,6 +108,13 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
+
+## `ci-required.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `workflows` | string | yes |  | JSON array of your CI workflows' names (their `name:`), the same as the caller's `workflow_run.workflows`, e.g. '["ci", "lint"]'. |
+| `context` | string | no | `ci-required` | The commit status to set; make it the required check. |
 
 ## `cleanup.yml`
 
@@ -74,6 +130,32 @@ No inputs or secrets.
 | `risk2-paths-file` | string | no | `.claude/risk2-paths.txt` | Path list for risk:2 (protected), read from the default branch, for the merge gate's protected-paths line. |
 | `size-threshold` | number | no | `400` | Added lines (outside spec-dir) above which the merge gate says the PR is too big to read closely. |
 | `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. Left out of the merge gate's size. |
+
+## `jira-scoper-wif.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
+| `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
+| `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
+| `jira-base` | string | yes |  | Jira site URL, e.g. https://acme.atlassian.net |
+| `approver-group` | string | yes |  | Jira group whose members may start scoping, e.g. agent-approvers. |
+| `spec-field` | string | yes |  | ID of the Agent Spec custom field, e.g. customfield_10123. |
+| `transition-spec-review` | string | yes |  | Jira transition ID into Spec Review. |
+| `transition-clarify` | string | yes |  | Jira transition ID into Needs Clarification. |
+| `transition-blocked` | string | yes |  | Jira transition ID into Blocked. |
+| `scoping-status` | string | no | `Scoping (Agent)` | Jira status that means "scope this issue". |
+| `allowed-bots` | string | no |  | Bot logins (without [bot]) allowed to send the dispatch, e.g. a relay App's slug. Empty for none. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
+| `max-turns` | number | no | `30` | Turn limit for one agent run. |
+| `max-spec-lines` | number | no | `400` | A spec estimating more changed lines than this goes back for splitting. |
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `JIRA_USER` | yes | Email of the Jira service account. |
+| `JIRA_TOKEN` | yes | API token of the Jira service account. |
 
 ## `jira-scoper.yml`
 
@@ -98,6 +180,29 @@ No inputs or secrets.
 | `JIRA_TOKEN` | yes | API token of the Jira service account. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
+
+## `qa-wif.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
+| `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
+| `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
+| `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
+| `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
+| `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
+| `max-turns` | number | no | `60` | Turn limit for one agent run. |
+| `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
+| `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. |
+| `e2e-workflow` | string | no |  | File name of a workflow whose latest artifacts on the branch are QA evidence, e.g. e2e.yml. Empty for none. |
+| `max-rounds` | number | no | `3` | QA rounds since the last Agent-Fix-Reset before the PR goes to a person instead of back to the builder. |
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
 
 ## `qa.yml`
 
@@ -134,6 +239,28 @@ No inputs or secrets.
 | --- | --- | --- |
 | `JIRA_USER` | no | Email of the Jira service account. |
 | `JIRA_TOKEN` | no | API token of the Jira service account. |
+
+## `scoper-wif.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `anthropic-federation-rule-id` | string | yes |  | Anthropic workload identity federation rule ID (fdrl_…), from the Claude Console. |
+| `anthropic-organization-id` | string | yes |  | Anthropic organization ID (a UUID) the federation rule belongs to. |
+| `anthropic-service-account-id` | string | yes |  | Anthropic service account ID (svac_…) the agent runs as. |
+| `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
+| `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
+| `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
+| `max-turns` | number | no | `40` | Turn limit for one agent run. |
+| `timeout-minutes` | number | no | `20` | Time limit for the agent job. |
+| `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. |
+| `max-spec-lines` | number | no | `400` | A spec estimating more changed lines than this goes back for splitting. |
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
+| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
 
 ## `scoper.yml`
 

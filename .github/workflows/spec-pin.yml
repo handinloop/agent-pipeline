@@ -3,7 +3,9 @@
 # Once a person approves (agent:build), the builder workflow records the spec's git blob
 # as github-actions[bot]. A spec that changes afterwards, by the builder or anyone else,
 # fails the PR and labels the issue needs-human:blocked. Before approval there is
-# nothing to pin, and non-agent PRs always pass. Records count only if never edited.
+# nothing to pin. Any PR, a fork's included, fails while another open PR shares its head
+# commit and either is an agent's branch here; other non-agent PRs pass. Records count
+# only if never edited.
 name: spec-pin
 
 on:
@@ -25,21 +27,46 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read   # the pull requests at the head commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           fetch-depth: 1
-      - env:
+      - name: Pin the spec
+        env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
           SPEC_DIR: ${{ inputs.spec-dir }}
         run: |
           set -euo pipefail
-          [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] || exit 0
+          R="$GITHUB_REPOSITORY"
+          # Checks and statuses belong to a commit, not a pull request: another PR whose head
+          # is an agent PR's commit carries its green spec / pin and agent-qa, and the agent
+          # PR's own check doesn't run again when the copy opens. So fail any PR, a fork's
+          # included, whose head commit another open PR shares, when either is an agent's
+          # branch in this repository (a fork can name a branch anything). It only reads, so
+          # a fork's read-only token is enough.
+          state=$(gh api "repos/$R/pulls/$PR" --jq .state) \
+            || { echo "::error::Couldn't read pull request #$PR; re-run this check."; exit 1; }
+          # A re-run of a copy's check after it was closed: nothing at its commit to protect.
+          if [ "$state" != open ]; then echo "This pull request is closed: nothing to pin."; exit 0; fi
+          shared=$(gh api --paginate "repos/$R/commits/$HEAD_SHA/pulls?per_page=100" \
+            | jq -rs --argjson me "$PR" --arg sha "$HEAD_SHA" --arg b "$BRANCH" --arg repo "$R" --arg hr "$HEAD_REPO" '
+                def agent: .head.repo.full_name == $repo and (.head.ref | test("^agent/issue-[0-9]+$"));
+                add // [] | [.[] | select(.state == "open" and .number != $me and .head.sha == $sha)] as $o
+                | if ($o | length) > 0 and (($hr == $repo and ($b | test("^agent/issue-[0-9]+$"))) or any($o[]; agent))
+                  then $o | map("#\(.number)") | join(", ") else "" end') \
+            || { echo "::error::Couldn't list the pull requests at $HEAD_SHA; re-run this check."; exit 1; }
+          if [ -n "$shared" ]; then
+            echo "::error::Another open pull request ($shared) has this head commit, $HEAD_SHA, and one of them is an agent's. A commit's checks count for every pull request at it. Close the copy, then re-run spec / pin on the agent's pull request (or push a new commit to the agent's branch)."
+            exit 1
+          fi
+          [ "$HEAD_REPO" = "$R" ] || exit 0
           [[ "$BRANCH" =~ ^agent/issue-([0-9]+)$ ]] || exit 0
           n=${BASH_REMATCH[1]}
           rec=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" \

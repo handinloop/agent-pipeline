@@ -12,7 +12,9 @@ Thanks for helping. A few rules keep the pipeline safe to run.
    `permission-*` inputs.
 4. **Pin every action by full commit SHA**, with the version in a comment.
 5. **A correct refusal ends green**, with a comment saying why. Red means broken.
-6. **Docs follow the code.** A change to an input, label, secret or behaviour updates the
+6. **Never edit a `-wif.yml` file.** It is generated from its source by
+   `scripts/gen-wif.py`: edit the source, then run the script.
+7. **Docs follow the code.** A change to an input, label, secret or behaviour updates the
    docs in the same pull request. `docs/reference.md` is generated.
 
 ## Before you open a pull request
@@ -20,15 +22,18 @@ Thanks for helping. A few rules keep the pipeline safe to run.
 ```bash
 pip install actionlint-py shellcheck-py pyyaml
 actionlint .github/workflows/*.yml starter/.github/workflows/*.yml
-shellcheck scripts/*.sh tests/*.sh starter/.claude/hooks/*.sh
-bash tests/paths.sh && bash tests/hook.sh
+shellcheck -x scripts/*.sh tests/*.sh tests/lib/*.sh starter/.claude/hooks/*.sh
+fail=0; for t in tests/*.sh; do bash "$t" || fail=1; done; echo "tests failed: $fail"
 python3 scripts/gen-reference.py --check
+python3 scripts/gen-wif.py --check
 ```
 
 The `selftest` workflow runs the same checks.
 
 ## Releases
 
-Maintainers tag `vX.Y.Z`, then move the major tag (`v0`) to it, and note the change in
-CHANGELOG.md. A change that alters inputs, secrets, labels or required setup is called
-out under **Upgrading**.
+Maintainers tag `vX.Y.Z` and note the change in CHANGELOG.md, under a `## X.Y.Z` heading
+that takes the entries from **Unreleased**. There is no moving major tag (`v0`): callers
+pin a release tag or its commit SHA, and move only after reading the CHANGELOG. The same
+release moves the starter callers' `@vX.Y.Z` to it. A change that alters inputs, secrets,
+labels or required setup is called out under **Upgrading**.

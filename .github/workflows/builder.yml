@@ -103,7 +103,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - id: r
+      - name: Record the approval
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
@@ -150,6 +151,18 @@ jobs:
               admin|maintain) ;;
               *) refuse "\`agent:build\` was added by @$SENDER (role: $r). Only the admin or maintain role approves a spec." ;;
             esac
+            # Not a second build of work already built: a closed issue, or an open PR already
+            # handed to QA, a revise round or the merge gate with nothing blocked. A restart
+            # (needs-human:blocked on the issue or its PR) still builds.
+            issue_json=$(gh issue view "$n" -R "$R" --json state,labels)
+            [ "$(jq -r .state <<< "$issue_json")" = OPEN ] || refuse "#$n is closed. Reopen it first if it needs building again."
+            pr_labels=$(gh pr list -R "$R" --head "agent/issue-$n" --state open --json labels,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not)) | .[0].labels // [] | .[].name')
+            blocked=$( { jq -r '.labels[].name' <<< "$issue_json"; echo "$pr_labels"; } | grep -cx 'needs-human:blocked' || true)
+            at=$(grep -xE 'agent:qa|agent:revise|needs-human:review' <<< "$pr_labels" | head -1 || true)
+            if [ "$blocked" = 0 ] && [ -n "$at" ]; then
+              refuse "agent/issue-$n is already built: its pull request is at \`$at\`. To build it again, add \`needs-human:blocked\` to the issue, then re-add \`agent:build\`."
+            fi
             git fetch --no-tags origin "+refs/heads/agent/issue-$n:refs/approve/head" || refuse "no branch agent/issue-$n."
             sha=$(git rev-parse refs/approve/head)
             blob=$(git rev-parse "refs/approve/head:$spec" 2>/dev/null) || refuse "no $spec on agent/issue-$n."
@@ -157,7 +170,11 @@ jobs:
             t_label=$(events "$n" | jq -r 'map(select(.event == "labeled" and .label.name == "agent:build")) | last | .created_at // ""')
             last_push=$(gh api "repos/$R/activity?ref=refs/heads/agent/issue-$n&per_page=1" --jq '.[0] | "\(.after) \(.timestamp)"' 2>/dev/null || echo "")
             if [ -z "$t_label" ] || [ -z "$last_push" ]; then refuse "couldn't confirm the branch is unchanged since the approval label. Re-add \`agent:build\`."; fi
-            if [ "${last_push%% *}" != "$sha" ] || [[ "${last_push#* }" > "$t_label" ]]; then
+            # A push in the label's own second counts as after it: timestamps are to the second,
+            # so which came first can't be told, and the approval must not cover it. Both are
+            # compared as YYYY-MM-DDTHH:MM:SS, so a fractional second can't reorder them.
+            t_push=${last_push#* }
+            if [ "${last_push%% *}" != "$sha" ] || ! [[ "${t_push:0:19}" < "${t_label:0:19}" ]]; then
               refuse "agent/issue-$n changed after \`agent:build\` was added. Read it again, then re-add the label."
             fi
             # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
@@ -277,12 +294,16 @@ jobs:
           [ -n "$IN" ] && [ -f "$IN" ] || exit 0
           mkdir -p "$RUNNER_TEMP/transcript"
           /usr/bin/python3 -I -c '
-          import os, sys
+          import os, re, sys
           s = open(sys.argv[1]).read()
           for k in ("T1", "T2", "T3", "T4"):
               t = os.environ.get(k)
               if t:
                   s = s.replace(t, "***")
+          # Tokens no variable here holds: a GitHub OIDC token (a JWT) the agent may have
+          # read, and Anthropic keys or exchanged tokens.
+          s = re.sub(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*", "***", s)
+          s = re.sub(r"sk-ant-[A-Za-z0-9_-]{10,}", "***", s)
           open(sys.argv[2], "w").write(s)
           ' "$IN" "$RUNNER_TEMP/transcript/transcript.json"
       - if: always()
@@ -338,7 +359,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/out"; b="agent/issue-$N"; R="$GITHUB_REPOSITORY"
           run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
-          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$1"; }
+          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}' "$1"; }
           for f in "$out"/*; do
             if [ -f "$f" ] && has_secret "$f"; then echo "[withheld: it contained a secret-like string]" > "$f"; fi
           done

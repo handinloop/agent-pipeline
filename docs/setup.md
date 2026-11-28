@@ -43,8 +43,9 @@ Neither App may be a code owner, an approver, or on a ruleset's bypass list.
 
 ## 3. Choose the Claude credential
 
-A Claude subscription token (Team, Pro, Max, Enterprise) or a Claude Platform API key.
-Set exactly one; see [authentication.md](authentication.md).
+Workload identity federation (no secret: the `-wif.yml` workflows, with `id-token: write`
+granted), or exactly one stored secret, a Claude Platform API key or a subscription token
+(Team, Pro, Max, Enterprise). See [authentication.md](authentication.md).
 
 ## 4. Add secrets and variables
 
@@ -55,7 +56,8 @@ level for several repositories):
 | --- | --- | --- |
 | Secret | `BUILDER_APP_PRIVATE_KEY` | the builder App's private key (the whole PEM) |
 | Secret | `ROUTER_APP_PRIVATE_KEY` | the router App's private key |
-| Secret | `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | from step 3 |
+| Secret | `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | from step 3 (not with federation) |
+| Variable | `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID` | with federation instead of a secret (step 3) |
 | Variable | `AGENT_BUILDER_CLIENT_ID` | the builder App's Client ID |
 | Variable | `AGENT_BUILDER_SLUG` | the builder App's slug |
 | Variable | `AGENT_ROUTER_CLIENT_ID` | the router App's Client ID |
@@ -76,7 +78,7 @@ scripts/install-starter.sh /path/to/your/repo            # add --no-jira to skip
 It copies, without overwriting anything:
 
 - `.github/workflows/agent-*.yml`: the thin caller workflows (delete `agent-apply-patch.yml`
-  if you skip step 2b)
+  if you skip step 2b, and `agent-ci-required.yml` if your CI isn't path-filtered)
 - `.claude/agents/{scoper,builder,qa}.md`: the agents' instructions
 - `.claude/settings.json` and `.claude/hooks/guard-paths.sh`: tool limits and the guard hook
 - `.claude/risk0-paths.txt` and `.claude/risk2-paths.txt`: the path lists
@@ -85,6 +87,9 @@ It copies, without overwriting anything:
 and adds `.agent-out/` to `.gitignore`. Then, in your repository:
 
 - Paste `starter/CLAUDE.agent-rules.md` into your `CLAUDE.md`.
+- With federation (step 3), switch the four agent callers (`agent-scoper.yml`,
+  `agent-builder.yml`, `agent-qa.yml`, `agent-ci-fixer.yml`) to the `-wif.yml` workflows as
+  `docs/authentication.md`, Option 3, shows.
 - In `agent-ci-fixer.yml`, list your CI workflows' names under `workflows:`.
 - In `agent-builder.yml` and `agent-ci-fixer.yml`, set `setup-command` (for example
   `make agent-setup`) and, if your stack needs other tools, the `build-tools` input.
@@ -110,7 +115,10 @@ Then add a branch ruleset (or branch protection) on the default branch:
 - Require a pull request, 1 approval, dismiss stale approvals on new commits, and
   review from code owners.
 - Required status checks: your CI, **`risk / protected-paths`**, **`spec / pin`** and
-  **`agent-qa`**. The QA workflow sets `agent-qa` on the exact commit it reviewed, so a PR
+  **`agent-qa`**. If your CI is path-filtered, its checks can't be required by name (a PR
+  that doesn't touch a workflow's paths never gets its check): require **`ci-required`**
+  instead, set by `agent-ci-required.yml` from every run of the CI workflows you list
+  there, and make sure every PR starts at least one of them. The QA workflow sets `agent-qa` on the exact commit it reviewed, so a PR
   can't merge until QA passes on its final commit. (`agent-qa` appears in the check list
   only after its first QA run; type the name if it isn't offered yet.)
 - No bypass for either App.
@@ -139,6 +147,8 @@ Run each of these on a test issue and check the result:
 | Edit the spec file on the branch after approval | `spec / pin` fails and the issue gets `needs-human:blocked` |
 | Ask the builder for a change under `.github/workflows/` | GitHub refuses the push; the run stops with the diff in its escalation comment |
 | Change a risk:2 file through a shell command, not an edit | `risk / protected-paths` fails; it passes once an admin or maintainer adds `allow:risk-2` and the check is re-run |
+| Have the builder push a risk:2 change to a person's open PR branch | `risk / protected-paths` fails on that PR until an admin or maintainer adds `allow:risk-2` to the PR |
+| Let CI fail on an agent PR until the fixer stops | after `max-attempts` `agent:ci-fix` labels on the issue, the PR is `needs-human:blocked`, whatever the fixer's commits were called |
 | Let QA pass on an agent PR whose `risk / protected-paths` is failing | `needs-human:blocked` with a comment naming the check, not `agent:revise` |
 | Move a protected file to an unprotected folder | `risk / protected-paths` still fails (renames are checked by their old path) |
 | Add `allow:risk-2` from an account with only write access | ignored by the check and the builder |
@@ -159,8 +169,10 @@ Run each of these on a test issue and check the result:
 
 ## Day to day
 
-- **Restart a stage:** answer the escalation, remove `needs-human:blocked`, then remove and
-  re-add the stage label (`agent:scoping` or `agent:build`).
+- **Restart a stage:** answer the escalation. For a build, remove and re-add `agent:build`
+  with `needs-human:blocked` still on: the approval removes it, and while the PR is already
+  at QA, a revise round or the merge gate, a build without it is refused as "already
+  built". For scoping, remove `needs-human:blocked`, then remove and re-add `agent:scoping`.
 - **Change an approved spec:** edit it on the branch, then remove and re-add `agent:build`.
   That records a new approval.
 - **Let an agent change protected paths:** an admin or maintainer adds `allow:risk-2` to the
@@ -196,7 +208,8 @@ Run each of these on a test issue and check the result:
   restart the stage, or raise `timeout-minutes` (or use hosted runners for agent jobs if
   your self-hosted pool is reclaimed often).
 - **Give QA more rounds:** an admin or maintainer comments exactly `Agent-Fix-Reset` on the
-  issue; QA counts its rounds from there. The CI fixer's limit counts `fix(ci):` commits on
-  the branch.
+  issue; QA counts its rounds from there, and the CI fixer its attempts. The CI fixer's
+  attempts are the router App's `agent:ci-fix` labels on the issue, one per attempt (each
+  starts other workflows that do nothing, as any label does); `max-attempts` caps them.
 - **Roles:** "admin or maintain" means the repository role GitHub reports as `role_name`.
   Custom roles don't count; give approvers the maintain role.

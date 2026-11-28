@@ -2,8 +2,9 @@
 #
 # Called from a workflow_run caller listening to your CI workflows. Same repository only:
 # a fork can name its branch agent/issue-12 too. The route job (no agent code) fetches the
-# failed logs, since the agent's token can't read Actions. At most max-attempts `fix(ci):`
-# commits per branch, then a person takes over; once a PR is needs-human:blocked, the
+# failed logs, since the agent's token can't read Actions. At most max-attempts attempts
+# per issue, counted from the router App's `agent:ci-fix` labels on the issue since the
+# last Agent-Fix-Reset, then a person takes over; once a PR is needs-human:blocked, the
 # fixer stays quiet.
 name: ci-fixer
 
@@ -47,7 +48,7 @@ on:
         type: string
         default: "Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)"
       max-attempts:
-        description: 'CI fix attempts per branch before a person takes over.'
+        description: 'CI fix attempts per issue (the router App''s agent:ci-fix labels on it, since the last Agent-Fix-Reset) before a person takes over.'
         type: number
         default: 3
     secrets:
@@ -76,6 +77,11 @@ jobs:
       && startsWith(github.event.workflow_run.head_branch, 'agent/issue-')
       && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    # One route at a time per branch: two CI workflows failing on one commit would
+    # otherwise both count the budget before either records its attempt.
+    concurrency:
+      group: agent-ci-fix-route-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     timeout-minutes: 5
     permissions:
       contents: read
@@ -106,10 +112,12 @@ jobs:
           private-key: ${{ secrets.ROUTER_APP_PRIVATE_KEY }}
           permission-issues: write
           permission-pull-requests: write
-      - id: r
+      - name: Route the failure
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
           ROUTER_TOKEN: ${{ steps.router.outputs.token }}
+          ROUTER_BOT: ${{ steps.router.outputs.app-slug }}[bot]
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
         run: |
@@ -126,12 +134,36 @@ jobs:
           [ "$(git rev-parse refs/fix/head)" = "$TESTED" ] || stop "The branch moved on since the failed run: nothing to fix."
           labels=$(gh pr view "$PR" -R "$R" --json labels --jq '.labels[].name')
           if grep -qx 'needs-human:blocked' <<< "$labels"; then stop "A person already owns this pull request: staying quiet."; fi
-          n=$(git log --format=%s "refs/remotes/origin/$DEFAULT..refs/fix/head" | grep -c '^fix(ci):' || true)
+          # The budget (#7): attempts are `agent:ci-fix` labels the router App put on the issue
+          # since the last Agent-Fix-Reset by an admin or maintainer. Commit subjects are the
+          # agent's to write, and comments on the PR are within its token's reach; the builder
+          # App has no Issues permission, and label events can't be edited or deleted.
+          issue=${BRANCH#agent/issue-}
+          role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          reset=1970-01-01T00:00:00Z
+          for c in $(gh api --paginate "repos/$R/issues/$issue/comments?per_page=100" \
+              | jq -rs 'add // [] | map(select((.body | test("^Agent-Fix-Reset\\s*$")) and .created_at == .updated_at)) | reverse | .[] | "\(.user.login),\(.created_at)"'); do
+            case "$(role "${c%,*}")" in admin|maintain) reset=${c#*,}; break ;; esac
+          done
+          n=$(gh api --paginate "repos/$R/issues/$issue/events?per_page=100" \
+            | jq -s --arg bot "$ROUTER_BOT" --arg t "$reset" 'add // [] | map(select(.event == "labeled" and .label.name == "agent:ci-fix" and .actor.login == $bot and .created_at > $t)) | length')
           if [ "$n" -ge "$MAX_ATTEMPTS" ]; then
             GH_TOKEN=$ROUTER_TOKEN gh pr edit "$PR" -R "$R" --add-label needs-human:blocked
             echo "<!-- agent:escalation v1 --> **Stopped:** CI still failing after $n agent fix attempts. Run: $RUN_URL" \
               | gh pr comment "$PR" -R "$R" --body-file -
             stop "Budget spent."
+          fi
+          # Record this attempt before the agent starts: off, then on, so each attempt is a new
+          # label event. Without the label (scripts/create-labels.sh), stop rather than run
+          # an attempt that isn't counted.
+          # If the label is on the issue, removing it must work: adding a label already there
+          # writes no event, and the attempt would go uncounted.
+          if gh issue view "$issue" -R "$R" --json labels --jq '.labels[].name' | grep -qx 'agent:ci-fix'; then
+            GH_TOKEN=$ROUTER_TOKEN gh issue edit "$issue" -R "$R" --remove-label agent:ci-fix > /dev/null \
+              || { echo "::error::couldn't take agent:ci-fix off #$issue to record this attempt; not running it uncounted."; exit 1; }
+          fi
+          if ! GH_TOKEN=$ROUTER_TOKEN gh issue edit "$issue" -R "$R" --add-label agent:ci-fix > /dev/null; then
+            echo "::error::couldn't label #$issue agent:ci-fix, which counts the CI fixer's attempts: create the pipeline's labels (scripts/create-labels.sh)."; exit 1
           fi
           mkdir -p "$RUNNER_TEMP/in"
           gh run view "$RUN_ID" -R "$R" --log-failed 2>&1 | tail -c 300000 > "$RUNNER_TEMP/in/ci-failure.log" || true
@@ -256,7 +288,7 @@ jobs:
           run_url="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
           # Replaced by a newer run of the same branch, or the branch moved on: nothing to do.
           if [ "$RESULT" = cancelled ] || [ "$STALE" = true ]; then echo "Superseded: nothing to do."; exit 0; fi
-          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$1"; }
+          has_secret() { grep -qE 'sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}' "$1"; }
           for f in "$out"/*; do
             if [ -f "$f" ] && has_secret "$f"; then echo "[withheld: it contained a secret-like string]" > "$f"; fi
           done

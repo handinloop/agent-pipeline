@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/handinloop/agent-pipeline/security/advisories/new
+    about: Privately, never in a public issue (SECURITY.md). Anything that lets an agent or an outsider pass a gate, reach a token, or change a protected path or workflow.
+  - name: Setting up the pipeline
+    url: https://github.com/handinloop/agent-pipeline/blob/main/docs/setup.md
+    about: The walkthrough, the dry run (step 9) and the day-to-day steps.

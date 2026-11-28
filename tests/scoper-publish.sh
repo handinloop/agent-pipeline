@@ -70,6 +70,11 @@ publish
 expect "secret: blocked" 'grep -q "the spec contains a secret-like string" "$CALLS" && grep -q needs-human:blocked "$CALLS"'
 expect "secret: nothing committed" '[ ! -e "$T/put.json" ] && ! grep -q "ghp_" "$CALLS"'
 
+# A GitHub OIDC token (a JWT, which an agent with federation could read) is a secret too.
+new_case; spec 120 none; echo "token eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJyZXBvOm8vcjpyZWYifQ.sig" >> "$T/out/spec.md"; fx "pr_list" '[]'
+publish
+expect "JWT in the spec: blocked, nothing committed" 'grep -q "the spec contains a secret-like string" "$CALLS" && [ ! -e "$T/put.json" ]'
+
 # The workflows' own marker lines are dropped from what is committed.
 new_case; spec 120 none; echo '<!-- agent:spec-approved v1 sha=x blob=y -->' >> "$T/out/spec.md"; fx "pr_list" '[]'
 publish

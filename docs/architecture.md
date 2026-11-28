@@ -75,9 +75,12 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | A machine account (or a Claude cloud session) approves a spec | `agent:build` counts only from the admin or maintain role (`role_name`); refusals end green with a comment |
 | The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |
 | The builder edits the spec it was approved against | `spec-pin` (required check) |
+| Another PR at an agent PR's head commit inherits its green checks (a check or status belongs to a commit) | `spec-pin` fails any PR whose head commit another open PR shares, a fork's included, when either is an agent's branch in this repository; the copy's failing check, on the same commit, turns the agent PR red too until the copy is closed and the agent PR's check re-run |
+| A person re-adds `agent:build` and starts a second build of finished work | the builder's route refuses it on a closed issue, or while the PR is at `agent:qa`, `agent:revise` or `needs-human:review` with nothing blocked; a restart (`needs-human:blocked`) still builds |
+| Path-filtered CI can't be a required check by name, so a PR could merge before a CI run it should have had | the optional `ci-required` status, set from the default branch's copy on `workflow_run`, from every run of the listed workflows on the commit |
 | The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |
 | The builder changes CI or workflows | the builder App has no Workflows permission; GitHub refuses the push |
-| An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it |
+| An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it. A person's PR that the builder App pushed to (by the activity log, failing closed until the log shows the head's push) is judged the same way, with the override on the PR |
 | An agent skips QA by adding `needs-human:review` itself | the required `agent-qa` commit status, set only by the QA publish job on the exact commit QA reviewed; gate-handoff removes the label unless the router App or an admin or maintainer added it, so the merge handoff never reads as QA's pass |
 | A workflow change lands that a person didn't read | `apply-patch` takes only the latest unedited `github-actions[bot]` workflow-changes comment made before the label, from an admin or maintainer; paths under `.github/workflows/` only, no binary, symlink, submodule, rename or copy; the fence is longer than any backtick run in the diff, and is read the way GitHub renders it; a diff holding a carriage return, control character, or bidi or zero-width character is refused; the label's last addition must be the sender's, and a newer diff posted after it refuses the run; the commit carries the patch's sha256 |
 | The branch runs code in the job that holds the pusher key | the apply-patch caller runs on `pull_request_target` (the default branch's copy); the branch is checked out as data with hooks off, linted with a blank actionlint config; the token is minted after every check and given to the push step only; no force push |
@@ -85,20 +88,54 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | Someone edits a `github-actions[bot]` record (people with write access can edit others' comments) | records count only if never edited; QA rounds are counted from label events, which can't be edited |
 | A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
 | A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
-| Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection |
-| Secrets leak through agent output | agents may not read env or `/proc`; the Jira publish job scans for secret patterns; transcripts are scrubbed |
+| Runaway runs | `max-turns`, `timeout-minutes`, fix-round and QA-round limits, quiet-run detection. Both limits count records the agent can't touch: QA rounds are the router App's `agent:qa` label events on the PR, CI-fix attempts its `agent:ci-fix` label events on the issue (the builder App has no Issues permission) |
+| Secrets leak through agent output | the deny rules make reading the environment and `/proc` harder (they don't stop an allowed interpreter: `python3`, `node`, `npm`, `npx`, `go` or `make` in the builder's default tools reads both); what bounds a leak is each token's scope and that publish jobs scan everything they post for secret patterns, and the builder's transcript is scrubbed |
 
 ## What is left over
 
+- **The tool lists keep agents to their jobs; they are not a sandbox.** The builder and
+  CI fixer get `Bash(git:*)` and your `build-tools` (`make`, `npm`, `npx`, `node`, `go` and
+  `python3` by default), and any of them runs arbitrary code: `git -c alias.x='!sh -c …' x` does too.
+  So an agent in those jobs can read its environment, `/proc` and the builder App's token
+  (which `actions/checkout` writes into `.git/config`), whatever the deny rules say, and
+  whether a command with a redirection or a subshell is allowed is down to Claude Code's
+  own parsing of `--allowedTools`. The scoper, QA and the Jira scoper have no shell. What
+  bounds the builder is the token's scope (above), the required checks, and a person's
+  merge. A `git` wrapper (only safe subcommands, no `-c`) would close nothing here: the
+  only jobs with `Bash(git:*)` also have the build tools. If you set `build-tools` to
+  empty, `git` alone still runs programs through `-c` and aliases.
 - **The builder job holds the builder App token while it runs code**, so a hijacked
-  builder could push to `agent/*` branches or edit PRs, though not issues, labels or
-  workflows. For repositories with high-risk code, split further: a read-only agent job
-  uploads a patch, and a trusted job pushes it.
+  builder could push to any branch the token reaches (not only `agent/*`; nothing in
+  GitHub limits an App to a branch prefix) or edit PRs, though not issues or workflows.
+  A push to a person's open PR is caught: `protected-paths` treats a PR the builder
+  pushed to as an agent's, by the repository's activity log. A push to a branch with no
+  PR is not, until one is opened; nor is a PR the builder opens into a person's branch
+  that the person merges there (the log records the merge as theirs). For repositories
+  with high-risk code, split further: a read-only agent job uploads a patch, and a
+  trusted job pushes it.
+- **The round and attempt counts trust a label's name.** QA rounds and CI-fix attempts
+  count label events by the label's name. If an App with Pull requests write can rename
+  repository labels (unconfirmed), a hijacked builder could rename `agent:qa` or
+  `agent:ci-fix` and create a fresh one, and the counts would restart. Deleting the label
+  instead stops the CI fixer (fails closed). Watch for label renames in the audit log.
+- **Overrides last until merge.** `allow:risk-2` on an issue, or on a person's PR the
+  builder reached, covers every later push to that PR until it merges, including further
+  protected changes. Remove it when the change it was for is in.
+- **The activity log can't always answer.** A PR whose head the log doesn't show (a
+  renamed branch, or one older than the log keeps) fails `protected-paths` closed; a
+  re-run won't clear it, a new commit will. A branch name the builder ever pushed to
+  stays "reached" for any later PR from that name, which over-blocks.
 - **Pull-request workflows run the PR's own copy.** The builder can't change workflow
   files, but a person's PR could weaken a caller. CODEOWNERS on `.github/` is the
   backstop; an organisation ruleset's required workflows give a hard guarantee.
 - **The Claude credential is in the agent's environment.** It gives no GitHub access, but
-  treat a suspected leak as you would any secret: rotate it.
+  treat a suspected leak as you would any secret: rotate it. With workload identity
+  federation (the `-wif.yml` workflows) nothing is stored, but the agent job holds
+  `id-token: write`, so code it runs (the builder's `setup-command` included) can mint a
+  GitHub OIDC token for the repository. Its subject is the one a typical deploy role
+  trusts (`…:ref:refs/heads/<default branch>`), so a role trusted by repository and
+  branch is within an agent's reach: trust deploy roles by environment or by
+  `job_workflow_ref` instead (docs/authentication.md, Option 3).
 - **Transcripts** are kept only by the builder job today.
 - **The person landing a patch decides on what they read.** `apply-patch` guarantees the
   bytes match the comment they were shown, not that the change is safe; read workflow

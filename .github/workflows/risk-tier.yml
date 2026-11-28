@@ -5,7 +5,9 @@
 # - protected-paths: make this a required check. It runs on every PR and decides inside.
 #   An agent PR (same repository, and an agent/ branch or opened by the builder App) must
 #   target the default branch, and fails if it changes a risk:2 path unless an admin or
-#   maintainer set the override. Human PRs fall to CODEOWNERS.
+#   maintainer set the override. So does a person's PR the builder App pushed to, by the
+#   repository's activity log (the override then goes on the PR). Other human PRs fall to
+#   CODEOWNERS.
 name: risk-tier
 
 on:
@@ -98,9 +100,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - env:
+      - name: Check protected paths
+        env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.event.pull_request.base.ref }}
           DEFAULT: ${{ github.event.repository.default_branch }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
@@ -128,23 +132,40 @@ jobs:
           fi
           git show "origin/$DEFAULT:$R2" > "$RUNNER_TEMP/risk2.txt"
           hits=$(git diff --no-renames --name-only "origin/$BASE...HEAD" | grep -Ef "$RUNNER_TEMP/risk2.txt" || true)
-          [ "$agent" = 1 ] || exit 0          # human PRs: CODEOWNERS governs risk:2 paths
-          [ "$BASE" = "$DEFAULT" ] || fail "Agent pull requests must target $DEFAULT, not $BASE."
-          [ -n "$hits" ] || exit 0
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          # A person's PR the builder App pushed to (#6). The App's token can write to any
+          # branch, so a push to a person's branch would otherwise be judged as theirs. The
+          # repository's activity log records who made each push; until it shows the push
+          # that made this head, fail closed. Only a PR that changes a protected path asks.
+          reached=0
+          if [ "$agent" = 0 ] && [ "$HEAD_REPO" = "$R" ] && [ -n "$hits" ]; then
+            ref=$(jq -rn --arg b "refs/heads/$BRANCH" '$b | @uri')   # git allows #, &, + and % in names
+            gh api --paginate "repos/$R/activity?ref=$ref&per_page=100" 2> /dev/null \
+              | jq -s 'add // []' > "$RUNNER_TEMP/activity.json" \
+              || fail "Couldn't read who pushed to \`$BRANCH\` (the repository's activity log). Re-run this check."
+            jq -e --arg h "$HEAD_SHA" 'any(.[]; .after == $h)' "$RUNNER_TEMP/activity.json" > /dev/null \
+              || fail "The activity log doesn't show the push that made \`$HEAD_SHA\` yet, so who pushed it can't be told. Re-run this check in a minute; if it keeps failing (a branch renamed, or older than the log), push a new commit."
+            if jq -e --arg b "$BOT" 'any(.[]; .actor.login == $b)' "$RUNNER_TEMP/activity.json" > /dev/null; then reached=1; fi
+          fi
+          [ "$agent" = 1 ] || [ "$reached" = 1 ] || exit 0   # human PRs: CODEOWNERS governs risk:2 paths
+          if [ "$agent" = 1 ]; then [ "$BASE" = "$DEFAULT" ] || fail "Agent pull requests must target $DEFAULT, not $BASE."; fi
+          [ -n "$hits" ] || exit 0
           # Where does the human-set override live, and who set it? Unknown branch shapes fail closed.
           allowed=0
+          labelled_ok() { # $1 issue or PR number: allow:risk-2 is on it, last added by an admin or maintainer
+            local labels who
+            labels=$(gh issue view "$1" -R "$R" --json labels --jq '.labels[].name')
+            grep -qx 'allow:risk-2' <<< "$labels" || return 1
+            who=$(gh api --paginate "repos/$R/issues/$1/events?per_page=100" \
+              | jq -rs 'add // [] | map(select(.event == "labeled" and .label.name == "allow:risk-2")) | last | .actor.login // ""')
+            case "$(role "$who")" in admin|maintain) return 0 ;; *) return 1 ;; esac
+          }
+          # A person's PR the builder reached has no agent issue: the override is on the PR.
+          if [ "$agent" = 0 ] && labelled_ok "$PR"; then exit 0; fi
           case "$BRANCH" in
             agent/issue-*)
               n=${BRANCH#agent/issue-}
-              if [[ "$n" =~ ^[0-9]+$ ]]; then
-                labels=$(gh issue view "$n" -R "$R" --json labels --jq '.labels[].name')
-                if grep -qx 'allow:risk-2' <<< "$labels"; then
-                  who=$(gh api --paginate "repos/$R/issues/$n/events?per_page=100" \
-                    | jq -rs 'add // [] | map(select(.event == "labeled" and .label.name == "allow:risk-2")) | last | .actor.login // ""')
-                  case "$(role "$who")" in admin|maintain) allowed=1 ;; esac
-                fi
-              fi ;;
+              if [[ "$n" =~ ^[0-9]+$ ]] && labelled_ok "$n"; then allowed=1; fi ;;
             agent/jira-*)
               key=${BRANCH#agent/jira-}
               if [[ "$key" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] && [ -n "$JIRA_BASE" ] \
@@ -154,5 +175,9 @@ jobs:
               fi ;;
           esac
           [ "$allowed" = 0 ] || exit 0
+          if [ "$agent" = 0 ]; then
+            # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+            fail "$(printf 'The builder App pushed to this branch, and the pull request changes protected paths without the risk-2 override (`allow:risk-2` on this pull request, added by an admin or maintainer). After adding it, re-run this check.\n```\n%s\n```' "$hits")"
+          fi
           # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
           fail "$(printf 'Protected paths changed without the risk-2 override (`allow:risk-2` on the issue, added by an admin or maintainer; or `allow-risk-2` on a Jira issue). After adding it, re-run this check.\n```\n%s\n```' "$hits")"

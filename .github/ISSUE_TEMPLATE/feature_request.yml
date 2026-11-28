@@ -1,0 +1,27 @@
+name: Feature request
+description: Something the pipeline should do, or a gate it should hold differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and where the pipeline gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+    validations:
+      required: true
+  - type: textarea
+    id: gates
+    attributes:
+      label: Effect on the gates and tokens
+      description: |
+        Which job would hold which token or permission, and does any gate a person holds today
+        change? CONTRIBUTING.md's design rules apply: no agent code in route or publish jobs,
+        routing trusts only github-actions[bot], least privilege per job.
+    validations:
+      required: true

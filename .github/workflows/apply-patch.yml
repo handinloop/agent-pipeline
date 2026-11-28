@@ -317,7 +317,7 @@ jobs:
             body=$(printf '<!-- agent:apply-patch --> **Applied** the workflow changes as `%s` (patch sha256 `%s`). Restarting is still yours: add `allow:risk-2` to the issue if the protected-paths check asks for it, then re-add `agent:build`.' \
               "$(head -c 12 "$W/landed")" "$(cat "$W/sha")")
           elif [ -s "$W/landed" ]; then
-            body=$(printf '<!-- agent:merge-main --> **Merged** `%s` into `%s` as `%s`. Restarting is still yours: remove `needs-human:blocked` and re-add the stage label.' \
+            body=$(printf '<!-- agent:merge-main --> **Merged** `%s` into `%s` as `%s`. Restarting is still yours: re-add `agent:build` with `needs-human:blocked` still on (the approval removes it), or for another stage remove `needs-human:blocked` and re-add its label.' \
               "$DEFAULT" "$BRANCH" "$(head -c 12 "$W/landed")")
           elif [ -s "$W/reason" ]; then
             body=$(printf '<!-- agent:%s-refused --> **Not done:** %s' "$MODE" "$(cat "$W/reason")")

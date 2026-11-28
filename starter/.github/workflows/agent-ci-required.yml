@@ -1,0 +1,17 @@
+# Optional: one required status for path-filtered CI. Make "ci-required" a required check
+# instead of your CI workflows' own checks. List your CI workflows' names twice: under
+# `workflows:` here and in the `workflows` input. Delete this file if your CI isn't
+# path-filtered and you require its checks by name.
+name: agent-ci-required
+on:
+  workflow_run:
+    workflows: [ci]              # the names of your CI workflows
+    types: [requested, completed]
+permissions:
+  actions: read
+  statuses: write
+jobs:
+  ci:
+    uses: handinloop/agent-pipeline/.github/workflows/ci-required.yml@v0.3.0
+    with:
+      workflows: '["ci"]'        # the same names, as a JSON array

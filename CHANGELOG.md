@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.3
+
 - **A router App token that can't be minted is said on the issue or PR** (#9). An empty
   `router-app-client-id`, a wrong `ROUTER_APP_PRIVATE_KEY` or an App not installed on the
   repository failed the scoper's, builder's, QA's and CI fixer's publish jobs (and the CI

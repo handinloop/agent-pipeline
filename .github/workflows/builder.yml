@@ -98,6 +98,8 @@ jobs:
       task: ${{ steps.r.outputs.task }}
       allow2: ${{ steps.r.outputs.allow2 }}
       head: ${{ steps.r.outputs.head }}
+      setup: ${{ steps.r.outputs.setup }}
+      tell: ${{ steps.r.outputs.tell }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,13 +120,22 @@ jobs:
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
+          # role_name, not permission: the legacy `permission` field reports maintain as write.
+          role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
           if [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
-            echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY."; exit 1
+            # Said on the issue (on the PR for a revise round), and only to someone who may
+            # approve: anyone else's agent:build is refused below as before.
+            tell=$PR
+            if [ "$EVENT" = issues ]; then
+              case "$(role "$SENDER")" in admin|maintain) tell=$ISSUE ;; *) tell="" ;; esac
+            fi
+            if [ -n "$tell" ]; then
+              { echo "go=false"; echo "setup=$(if [ "$HAS_OAUTH" = true ]; then echo both; else echo neither; fi)"; echo "tell=$tell"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           git config remote.origin.tagOpt --no-tags
           git for-each-ref --format='delete %(refname)' refs/tags | git update-ref --stdin
-          # role_name, not permission: the legacy `permission` field reports maintain as write.
-          role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
           comments() { gh api --paginate "repos/$R/issues/$1/comments?per_page=100" | jq -s 'add // []'; }
           events() { gh api --paginate "repos/$R/issues/$1/events?per_page=100" | jq -s 'add // []'; }
           # Records count only from github-actions[bot] and only if never edited: people with
@@ -206,6 +217,38 @@ jobs:
           name: agent-in-builder-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in/
           if-no-files-found: ignore
+
+  setup:                    # runs no agent code: says on the issue or pull request that the credential is missing
+    needs: route
+    if: always() && needs.route.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Say the credential is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.route.outputs.setup }}
+          TELL: ${{ needs.route.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          case "$SETUP" in neither|both) ;; *) echo "::error::unexpected setup output"; exit 1 ;; esac
+          echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY: this repository has $SETUP."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r 'add // [] | last | .body // ""')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:** the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $SETUP."
+              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL (re-running only the failed ones repeats this note)."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   build:
     needs: route

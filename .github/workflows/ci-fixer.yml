@@ -100,6 +100,8 @@ jobs:
     outputs:
       go: ${{ steps.r.outputs.go }}
       pr: ${{ steps.r.outputs.pr }}
+      setup: ${{ steps.r.outputs.setup }}
+      tell: ${{ steps.r.outputs.tell }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,13 +124,14 @@ jobs:
           HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
         run: |
           set -euo pipefail
-          if [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
-            echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY."; exit 1
-          fi
           R="$GITHUB_REPOSITORY"
           [[ "$BRANCH" =~ ^agent/issue-[0-9]+$ ]] || { echo "::error::unexpected branch name"; exit 1; }
           stop() { echo "go=false" >> "$GITHUB_OUTPUT"; echo "$1"; exit 0; }
           [[ "$PR" =~ ^[0-9]+$ ]] || stop "No pull request for this run: nothing to fix."
+          if [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
+            { echo "go=false"; echo "setup=$(if [ "$HAS_OAUTH" = true ]; then echo both; else echo neither; fi)"; echo "tell=$PR"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git config remote.origin.tagOpt --no-tags
           git fetch --no-tags origin "+refs/heads/$BRANCH:refs/fix/head"
           [ "$(git rev-parse refs/fix/head)" = "$TESTED" ] || stop "The branch moved on since the failed run: nothing to fix."
@@ -173,6 +176,38 @@ jobs:
         with:
           name: agent-in-ci-fixer-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in/
+
+  setup:                    # runs no agent code: says on the pull request that the credential is missing
+    needs: route
+    if: always() && needs.route.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Say the credential is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.route.outputs.setup }}
+          TELL: ${{ needs.route.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          case "$SETUP" in neither|both) ;; *) echo "::error::unexpected setup output"; exit 1 ;; esac
+          echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY: this repository has $SETUP."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r 'add // [] | last | .body // ""')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:** the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $SETUP."
+              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL (re-running only the failed ones repeats this note)."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   fix:
     needs: route

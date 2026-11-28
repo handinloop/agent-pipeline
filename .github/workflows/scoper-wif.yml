@@ -89,7 +89,8 @@ jobs:
     outputs:
       go: ${{ steps.r.outputs.go }}
     steps:
-      - id: r
+      - name: Who asked, the issue and any earlier spec
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
           SENDER: ${{ github.event.sender.login }}
@@ -171,7 +172,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
-  publish:                   # runs no agent code: the only job that writes, posts or labels
+  publish:                   # runs no agent code: writes the spec, posts and labels
     needs: [route, scope]
     if: always() && needs.route.outputs.go == 'true'
     runs-on: ubuntu-latest

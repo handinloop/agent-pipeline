@@ -76,8 +76,11 @@ jobs:
       issues: read
     outputs:
       go: ${{ steps.r.outputs.go }}
+      setup: ${{ steps.r.outputs.setup }}
+      tell: ${{ steps.r.outputs.tell }}
     steps:
-      - id: r
+      - name: Who asked, the issue and any earlier spec
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
           SENDER: ${{ github.event.sender.login }}
@@ -88,15 +91,16 @@ jobs:
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          if [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
-            echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY."; exit 1
-          fi
           # role_name, not permission: the legacy `permission` field reports maintain as write.
           role=$(gh api "repos/$R/collaborators/$SENDER/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)
           case "$role" in
             admin|maintain|write) ;;
             *) echo "go=false" >> "$GITHUB_OUTPUT"; echo "Ignored: $SENDER has role '$role'."; exit 0 ;;
           esac
+          if [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
+            { echo "go=false"; echo "setup=$(if [ "$HAS_OAUTH" = true ]; then echo both; else echo neither; fi)"; echo "tell=$N"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           mkdir -p "$RUNNER_TEMP/in"
           gh issue view "$N" -R "$R" --json number,title,body,author,labels,comments > "$RUNNER_TEMP/in/issue.json"
           # A re-scope (after needs-human:clarify, say) revises the spec already on the branch.
@@ -110,6 +114,37 @@ jobs:
         with:
           name: agent-in-scoper-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in/
+
+  setup:                    # runs no agent code: says on the issue that the credential is missing
+    needs: route
+    if: always() && needs.route.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Say the credential is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.route.outputs.setup }}
+          TELL: ${{ needs.route.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          case "$SETUP" in neither|both) ;; *) echo "::error::unexpected setup output"; exit 1 ;; esac
+          echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY: this repository has $SETUP."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r 'add // [] | last | .body // ""')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:** the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $SETUP."
+              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL (re-running only the failed ones repeats this note)."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   scope:                     # the agent: read-only token, no shell, one output file
     needs: route
@@ -161,7 +196,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
-  publish:                   # runs no agent code: the only job that writes, posts or labels
+  publish:                   # runs no agent code: writes the spec, posts and labels
     needs: [route, scope]
     if: always() && needs.route.outputs.go == 'true'
     runs-on: ubuntu-latest

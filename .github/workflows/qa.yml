@@ -91,6 +91,8 @@ jobs:
       BRANCH: ${{ github.event.pull_request.head.ref }}
     outputs:
       ok: ${{ steps.gate.outputs.ok }}
+      setup: ${{ steps.gate.outputs.setup }}
+      tell: ${{ steps.gate.outputs.tell }}
       sha: ${{ steps.pr.outputs.sha }}
     steps:
       - name: Who asked, and the Claude credential
@@ -102,14 +104,15 @@ jobs:
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
         run: |
-          if [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
-            echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY."; exit 1
-          fi
           # The router App hands on after a build; a person may ask for QA only with the admin or maintain role.
           ok=true
           if [ "$SENDER_TYPE" = User ]; then
             role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)
             case "$role" in admin|maintain) ;; *) ok=false; echo "Ignored: $SENDER has role '$role'." ;; esac
+          fi
+          if [ "$ok" = true ] && [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
+            { echo "ok=false"; echo "setup=$(if [ "$HAS_OAUTH" = true ]; then echo both; else echo neither; fi)"; echo "tell=$PR"; } >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
       # The default branch, never the PR: the builder must not be able to rewrite its reviewer's instructions.
@@ -186,6 +189,38 @@ jobs:
           path: .agent-out/
           include-hidden-files: true
           if-no-files-found: ignore
+
+  setup:                    # runs no agent code: says on the pull request that the credential is missing
+    needs: review
+    if: always() && needs.review.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Say the credential is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.review.outputs.setup }}
+          TELL: ${{ needs.review.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          case "$SETUP" in neither|both) ;; *) echo "::error::unexpected setup output"; exit 1 ;; esac
+          echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY: this repository has $SETUP."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r 'add // [] | last | .body // ""')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:** the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $SETUP."
+              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL (re-running only the failed ones repeats this note)."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   publish:                  # runs no agent code: posts the verdict, sets the status, routes
     needs: review

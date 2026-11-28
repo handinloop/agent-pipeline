@@ -128,10 +128,10 @@ jobs:
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          git config remote.origin.tagOpt --no-tags
-          git for-each-ref --format='delete %(refname)' refs/tags | git update-ref --stdin
           # role_name, not permission: the legacy `permission` field reports maintain as write.
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          git config remote.origin.tagOpt --no-tags
+          git for-each-ref --format='delete %(refname)' refs/tags | git update-ref --stdin
           comments() { gh api --paginate "repos/$R/issues/$1/comments?per_page=100" | jq -s 'add // []'; }
           events() { gh api --paginate "repos/$R/issues/$1/events?per_page=100" | jq -s 'add // []'; }
           # Records count only from github-actions[bot] and only if never edited: people with

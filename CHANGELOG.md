@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they
+  pin the newest release in this file. `v0.4.0` and `v0.5.0` shipped their starter pinning
+  `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their
+  `agent-ci-required.yml` could never start, since v0.3.0 has no `ci-required.yml`.
+
+## 0.5.0
+
 - **The starter's `agent-cleanup.yml` and `agent-ci-required.yml` grant `contents: read`.**
   `cleanup.yml` and `ci-required.yml` declare it at their top level, and a called workflow
   that asks for more than its caller grants can't start: `agent-cleanup` ended in

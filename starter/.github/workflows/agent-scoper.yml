@@ -11,7 +11,7 @@ permissions:
 jobs:
   scoper:
     if: github.event.label.name == 'agent:scoping'
-    uses: handinloop/agent-pipeline/.github/workflows/scoper.yml@v0.6.0
+    uses: handinloop/agent-pipeline/.github/workflows/scoper.yml@v0.7.0
     with:
       builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
       router-app-client-id: ${{ vars.AGENT_ROUTER_CLIENT_ID }}

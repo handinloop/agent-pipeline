@@ -32,8 +32,15 @@ The `selftest` workflow runs the same checks.
 
 ## Releases
 
-Maintainers tag `vX.Y.Z` and note the change in CHANGELOG.md, under a `## X.Y.Z` heading
-that takes the entries from **Unreleased**. There is no moving major tag (`v0`): callers
-pin a release tag or its commit SHA, and move only after reading the CHANGELOG. The same
-release moves the starter callers' `@vX.Y.Z` to it. A change that alters inputs, secrets,
-labels or required setup is called out under **Upgrading**.
+A release is one pull request, then a tag:
+
+1. In CHANGELOG.md, add a `## X.Y.Z` heading under **Unreleased** that takes its entries.
+   A change that alters inputs, secrets, labels or required setup is called out under
+   **Upgrading**.
+2. Move every starter caller's `@v…` and README's example to `@vX.Y.Z`.
+   `tests/release.sh` fails until both match the newest `## X.Y.Z` heading.
+3. Merge it, then tag that merge commit `vX.Y.Z`, so the tagged starter pins its own
+   release.
+
+There is no moving major tag (`v0`): callers pin a release tag or its commit SHA, and
+move only after reading the CHANGELOG.

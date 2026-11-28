@@ -9,7 +9,7 @@ permissions:
   pull-requests: write
 jobs:
   risk:
-    uses: handinloop/agent-pipeline/.github/workflows/risk-tier.yml@v0.3.0
+    uses: handinloop/agent-pipeline/.github/workflows/risk-tier.yml@v0.5.0
     with:
       builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}
       jira-base: ${{ vars.JIRA_BASE }}   # empty unless you use the Jira variant

@@ -13,7 +13,7 @@ permissions:
   checks: read
 jobs:
   ci-fixer:
-    uses: handinloop/agent-pipeline/.github/workflows/ci-fixer.yml@v0.3.0
+    uses: handinloop/agent-pipeline/.github/workflows/ci-fixer.yml@v0.5.0
     with:
       builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
       builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}

@@ -109,6 +109,13 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
 
+## `ci-required.yml`
+
+| Input | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `workflows` | string | yes |  | JSON array of your CI workflows' names (their `name:`), the same as the caller's `workflow_run.workflows`, e.g. '["ci", "lint"]'. |
+| `context` | string | no | `ci-required` | The commit status to set; make it the required check. |
+
 ## `cleanup.yml`
 
 No inputs or secrets.

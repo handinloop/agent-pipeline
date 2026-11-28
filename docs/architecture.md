@@ -75,6 +75,9 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | A machine account (or a Claude cloud session) approves a spec | `agent:build` counts only from the admin or maintain role (`role_name`); refusals end green with a comment |
 | The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |
 | The builder edits the spec it was approved against | `spec-pin` (required check) |
+| Another PR at an agent PR's head commit inherits its green checks (a check or status belongs to a commit) | `spec-pin` fails any PR whose head commit another open PR shares, when either is an agent's branch |
+| A person re-adds `agent:build` and starts a second build of finished work | the builder's route refuses it on a closed issue, or while the PR is at `agent:qa`, `agent:revise` or `needs-human:review` with nothing blocked; a restart (`needs-human:blocked`) still builds |
+| Path-filtered CI can't be a required check by name, so a PR could merge before a CI run it should have had | the optional `ci-required` status, set from the default branch's copy on `workflow_run`, from every run of the listed workflows on the commit |
 | The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |
 | The builder changes CI or workflows | the builder App has no Workflows permission; GitHub refuses the push |
 | An agent changes payments, auth, infra or its own rules | the required `protected-paths` check: lists from the default branch, renames checked by their old path, agent PRs must target the default branch, and the override counts only if an admin or maintainer added it. A person's PR that the builder App pushed to (by the activity log, failing closed until the log shows the head's push) is judged the same way, with the override on the PR |
@@ -96,8 +99,11 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
   So an agent in those jobs can read its environment, `/proc` and the builder App's token
   (which `actions/checkout` writes into `.git/config`), whatever the deny rules say, and
   whether a command with a redirection or a subshell is allowed is down to Claude Code's
-  own parsing of `--allowedTools`. The scoper and QA have no shell. What bounds the
-  builder is the token's scope (above), the required checks, and a person's merge.
+  own parsing of `--allowedTools`. The scoper, QA and the Jira scoper have no shell. What
+  bounds the builder is the token's scope (above), the required checks, and a person's
+  merge. A `git` wrapper (only safe subcommands, no `-c`) would close nothing here: the
+  only jobs with `Bash(git:*)` also have the build tools. If you set `build-tools` to
+  empty, `git` alone still runs programs through `-c` and aliases.
 - **The builder job holds the builder App token while it runs code**, so a hijacked
   builder could push to any branch the token reaches (not only `agent/*`; nothing in
   GitHub limits an App to a branch prefix) or edit PRs, though not issues or workflows.

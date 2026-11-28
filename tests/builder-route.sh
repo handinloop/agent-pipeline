@@ -26,7 +26,8 @@ approve() { # $1 the branch's last push time, $2 the label's time, $3 the sender
   fx "repos/o/r/collaborators/$SENDER/permission" "{\"role_name\":\"${3:-admin}\"}"
   fx "repos/o/r/issues/5/events?per_page=100" "[{\"event\":\"labeled\",\"label\":{\"name\":\"agent:build\"},\"actor\":{\"login\":\"$SENDER\"},\"created_at\":\"$2\"}]"
   fx "repos/o/r/activity?ref=refs/heads/agent/issue-5&per_page=1" "[{\"after\":\"${4:-$SHA}\",\"timestamp\":\"$1\"}]"
-  fx "issue_view" '{"labels":[]}'
+  [ -e "$FX/issue_view.json" ] || fx "issue_view" '{"state":"OPEN","labels":[]}'
+  [ -e "$FX/pr_list.json" ] || fx "pr_list" '[]'
   run_step "$wf" "$step"
 }
 recorded() { jq -r 'select(.args[0:2] == ["issue","comment"]) | .stdin' "$CALLS" | grep -q '^<!-- agent:spec-approved v1 sha='"$SHA"; }
@@ -65,8 +66,28 @@ expect "fractional push in the label's second: still refused" 'refused "changed 
 new_case; repo
 fx "repos/o/r/collaborators/$SENDER/permission" '{"role_name":"admin"}'
 fx "repos/o/r/issues/5/events?per_page=100" '[]'; fx "repos/o/r/activity?ref=refs/heads/agent/issue-5&per_page=1" '[]'
-fx "issue_view" '{"labels":[]}'; run_step "$wf" "$step"
+fx "issue_view" '{"state":"OPEN","labels":[]}'; fx "pr_list" '[]'; run_step "$wf" "$step"
 expect "no label event or push in the logs: refused (fails closed)" 'refused "couldn.t confirm" && ! recorded'
+
+# A re-added agent:build on work already built: refused, unless something is blocked.
+new_case; repo; fx "pr_list" '[{"isCrossRepository":false,"labels":[{"name":"needs-human:review"}]}]'
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
+expect "already built (at the merge gate): refused" 'refused "already built: its pull request is at .needs-human:review." && ! recorded'
+new_case; repo; fx "pr_list" '[{"isCrossRepository":false,"labels":[{"name":"agent:qa"}]}]'
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
+expect "already built (in QA): refused" 'refused "already built" && ! recorded'
+new_case; repo; fx "pr_list" '[{"isCrossRepository":false,"labels":[{"name":"needs-human:review"},{"name":"needs-human:blocked"}]}]'
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
+expect "built but the PR is blocked: a restart, approved" 'recorded'
+new_case; repo; fx "issue_view" '{"state":"OPEN","labels":[{"name":"needs-human:blocked"}]}'; fx "pr_list" '[{"isCrossRepository":false,"labels":[{"name":"agent:qa"}]}]'
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
+expect "built but the issue is blocked: a restart, approved" 'recorded'
+new_case; repo; fx "pr_list" '[{"isCrossRepository":true,"labels":[{"name":"needs-human:review"}]}]'
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
+expect "a fork's PR at the merge gate doesn't count: approved" 'recorded'
+new_case; repo; fx "issue_view" '{"state":"CLOSED","labels":[]}'
+approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
+expect "closed issue: refused" 'refused "is closed" && ! recorded'
 
 [ "$fail" = 0 ] && echo "builder route: all cases pass"
 exit "$fail"

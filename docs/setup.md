@@ -78,7 +78,7 @@ scripts/install-starter.sh /path/to/your/repo            # add --no-jira to skip
 It copies, without overwriting anything:
 
 - `.github/workflows/agent-*.yml`: the thin caller workflows (delete `agent-apply-patch.yml`
-  if you skip step 2b)
+  if you skip step 2b, and `agent-ci-required.yml` if your CI isn't path-filtered)
 - `.claude/agents/{scoper,builder,qa}.md`: the agents' instructions
 - `.claude/settings.json` and `.claude/hooks/guard-paths.sh`: tool limits and the guard hook
 - `.claude/risk0-paths.txt` and `.claude/risk2-paths.txt`: the path lists
@@ -115,7 +115,10 @@ Then add a branch ruleset (or branch protection) on the default branch:
 - Require a pull request, 1 approval, dismiss stale approvals on new commits, and
   review from code owners.
 - Required status checks: your CI, **`risk / protected-paths`**, **`spec / pin`** and
-  **`agent-qa`**. The QA workflow sets `agent-qa` on the exact commit it reviewed, so a PR
+  **`agent-qa`**. If your CI is path-filtered, its checks can't be required by name (a PR
+  that doesn't touch a workflow's paths never gets its check): require **`ci-required`**
+  instead, set by `agent-ci-required.yml` from every run of the CI workflows you list
+  there, and make sure every PR starts at least one of them. The QA workflow sets `agent-qa` on the exact commit it reviewed, so a PR
   can't merge until QA passes on its final commit. (`agent-qa` appears in the check list
   only after its first QA run; type the name if it isn't offered yet.)
 - No bypass for either App.

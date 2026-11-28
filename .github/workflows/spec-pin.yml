@@ -31,15 +31,30 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           fetch-depth: 1
-      - env:
+      - name: Pin the spec
+        env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
           SPEC_DIR: ${{ inputs.spec-dir }}
         run: |
           set -euo pipefail
           [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] || exit 0
+          # Checks and statuses belong to a commit, not a pull request: another PR whose head
+          # is an agent PR's commit would carry its green spec / pin and agent-qa. Fail any
+          # PR whose head commit another open PR shares, when either is an agent's branch.
+          shared=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" \
+            | jq -r --argjson me "$PR" --arg sha "$HEAD_SHA" --arg b "$BRANCH" '
+                [.[] | select(.state == "open" and .number != $me and .head.sha == $sha)] as $o
+                | if ($o | length) > 0 and (($b | test("^agent/issue-[0-9]+$")) or any($o[]; .head.ref | test("^agent/issue-[0-9]+$")))
+                  then $o | map("#\(.number)") | join(", ") else "" end') \
+            || { echo "::error::Couldn't list the pull requests at $HEAD_SHA; re-run this check."; exit 1; }
+          if [ -n "$shared" ]; then
+            echo "::error::Another open pull request ($shared) has this head commit, $HEAD_SHA. A commit's checks count for every pull request at it, so close the extra one (or push a new commit to this branch), then re-run."
+            exit 1
+          fi
           [[ "$BRANCH" =~ ^agent/issue-([0-9]+)$ ]] || exit 0
           n=${BASH_REMATCH[1]}
           rec=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$n/comments?per_page=100" \

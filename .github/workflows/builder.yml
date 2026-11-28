@@ -151,6 +151,18 @@ jobs:
               admin|maintain) ;;
               *) refuse "\`agent:build\` was added by @$SENDER (role: $r). Only the admin or maintain role approves a spec." ;;
             esac
+            # Not a second build of work already built: a closed issue, or an open PR already
+            # handed to QA, a revise round or the merge gate with nothing blocked. A restart
+            # (needs-human:blocked on the issue or its PR) still builds.
+            issue_json=$(gh issue view "$n" -R "$R" --json state,labels)
+            [ "$(jq -r .state <<< "$issue_json")" = OPEN ] || refuse "#$n is closed. Reopen it first if it needs building again."
+            pr_labels=$(gh pr list -R "$R" --head "agent/issue-$n" --state open --json labels,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not)) | .[0].labels // [] | .[].name')
+            blocked=$( { jq -r '.labels[].name' <<< "$issue_json"; echo "$pr_labels"; } | grep -cx 'needs-human:blocked' || true)
+            at=$(grep -xE 'agent:qa|agent:revise|needs-human:review' <<< "$pr_labels" | head -1 || true)
+            if [ "$blocked" = 0 ] && [ -n "$at" ]; then
+              refuse "agent/issue-$n is already built: its pull request is at \`$at\`. To build it again, add \`needs-human:blocked\` to the issue, then re-add \`agent:build\`."
+            fi
             git fetch --no-tags origin "+refs/heads/agent/issue-$n:refs/approve/head" || refuse "no branch agent/issue-$n."
             sha=$(git rev-parse refs/approve/head)
             blob=$(git rev-parse "refs/approve/head:$spec" 2>/dev/null) || refuse "no $spec on agent/issue-$n."

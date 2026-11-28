@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Before-1.0 items from #9:**
+  - **`spec-pin` fails a PR whose head commit another open PR shares**, when either is an
+    agent's branch: a commit's checks and statuses count for every PR at it, so a copy of an
+    agent PR would inherit its green `spec / pin` and `agent-qa`.
+  - **A re-added `agent:build` on finished work is refused**: on a closed issue, or while
+    its PR is at `agent:qa`, `agent:revise` or `needs-human:review` with nothing blocked. To
+    build again, add `needs-human:blocked` first.
+  - **`ci-required.yml`** (optional, with a starter caller): one required status for
+    path-filtered CI, set on `workflow_run` from every run of the listed workflows.
+  - **No `git` wrapper:** since #4 the only agents with `git` also have the build tools,
+    so a wrapper would close nothing (`docs/architecture.md`, "What is left over").
 - **The default `model` inputs move with releases** (#9). Today `claude-opus-5-5` for the
   scoper, builder, QA and Jira scoper, and `claude-sonnet-5-5` for the CI fixer. A release
   that changes one says so here; to keep a model across upgrades, set `model` in your
@@ -47,6 +58,10 @@
   (an allowed interpreter can), and "What is left over" says plainly that tool lists are
   not a sandbox. The builder's instructions point at the CI log file it is given.
   CONTRIBUTING runs `selftest`'s own commands and describes the pinned-tag releases.
+
+**Upgrading callers:** optionally add `agent-ci-required.yml` and require `ci-required`
+if your CI is path-filtered. To start a second build of an issue already built, add
+`needs-human:blocked` before re-adding `agent:build`.
 
 **Upgrading callers:** run `scripts/create-labels.sh` again for the new `agent:ci-fix`
 label; without it the CI fixer stops (red) before an attempt. No caller changes. A

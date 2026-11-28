@@ -14,6 +14,15 @@
   Callers need no change. `tests/fetch-auth.sh` fails on any workflow that fetches another
   way, and the route and spec-pin tests check the token reaches the fetch.
 
+- **Releases are prepared by a script and tagged by a workflow** (#15).
+  `scripts/release.py X.Y.Z` moves the Unreleased entries into a `## X.Y.Z` section and every
+  starter and README pin to `@vX.Y.Z`, refusing (and changing nothing) when the version isn't
+  newer, Unreleased is empty or the tag exists. On merge, `.github/workflows/release.yml`
+  finds the commit that introduced the heading, checks its pins with `tests/release.sh`, and
+  creates the `vX.Y.Z` tag on it and the release, with that section as its notes; it never
+  moves a tag. `tests/release.sh` takes an optional tree
+  to check. This repository's own process only: callers need no change.
+
 - **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they
   pin the newest release in this file. `v0.4.0` and `v0.5.0` shipped their starter pinning
   `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their

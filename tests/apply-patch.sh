@@ -123,21 +123,31 @@ echo main > "$T/up/a.txt"; git -C "$T/up" commit -qam main2; git -C "$T/work/bra
 run_step "$wf" "Apply the patch, or merge the default branch" branch
 expect "merge: a branch's own merge attribute is refused" '! ok && grep -q "merge\` attribute" <<< "$(reason)"'
 
-# The same, hidden from a plain `git diff`: each must still be refused (agent-pipeline#31).
-attrs_case() { # name, then the printf format and arguments of the branch's .gitattributes
-  local name=$1; shift
+# A branch's merge attribute, however it is written, never merges a conflict: the branch and
+# the default branch both change $1, the branch's attributes ($2: a script run in the branch)
+# would union it, and the run must be refused, with $1 not merged (agent-pipeline#31).
+attrs_case() { # name file script
+  local name=$1 f=$2
   check merge-main alice User; repos
-  mkdir -p "$T/work/branch/d"
-  # shellcheck disable=SC2059  # the format is the case's
-  printf "$@" > "$T/work/branch/d/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs
-  echo main > "$T/up/a.txt"; git -C "$T/up" commit -qam main2; git -C "$T/work/branch" fetch -q origin
+  ( cd "$T/work/branch" && mkdir -p "$(dirname "$f")" && echo branch > "$f" && eval "$3" ) || fail=1
+  git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs
+  mkdir -p "$T/up/$(dirname "$f")"; echo main > "$T/up/$f"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2
+  git -C "$T/work/branch" fetch -q origin
   run_step "$wf" "Apply the patch, or merge the default branch" branch
-  expect "merge: $name" '! ok && grep -q "merge\` attribute" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ]'
+  expect "merge: $name" '! ok && grep -qE "merge\` attribute|conflicts in" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ] && [ "$(cat "$T/work/branch/$f")" = branch ]'
 }
-attrs_case "a nested file whose own diff is off (.gitattributes -diff) is still read" '.gitattributes -diff\n/a.txt merge=union\n'
-attrs_case "a NUL byte in the file doesn't hide it" '# \000\n/a.txt merge=union\n'
-attrs_case "binary on the file doesn't hide it" '.gitattributes binary\n/a.txt merge=union\n'
-attrs_case "a carriage return as the separator doesn't hide it" '/a.txt\rmerge=union\n'
+attrs_case "merge=union in a nested file whose own diff is off (-diff)" d/a.txt "printf '.gitattributes -diff\na.txt merge=union\n' > d/.gitattributes"
+attrs_case "merge=union after a NUL byte" a.txt "printf '# \000\na.txt merge=union\n' > .gitattributes"
+attrs_case "merge=union with binary on the file" a.txt "printf '.gitattributes binary\na.txt merge=union\n' > .gitattributes"
+attrs_case "merge=union after a carriage return" a.txt "printf 'a.txt\rmerge=union\n' > .gitattributes"
+attrs_case "merge=union right after a quoted pattern" a.txt "printf '\"a.txt\"merge=union\n' > .gitattributes"
+attrs_case "merge=union after a byte that isn't UTF-8" a.txt "printf '[a\377].txt merge=union\n' > .gitattributes"
+attrs_case "merge=union through a macro" a.txt "printf '[attr]m merge=union\na.txt m\n' > .gitattributes"
+# No diff shows this one: the blob is working-tree-encoding's transcoding, the checked-out file
+# plain text. Only the info/attributes override stops it, as a conflict.
+attrs_case "merge=union that only the checked-out file holds (working-tree-encoding)" d/a.txt \
+  "printf 'd/.gitattributes working-tree-encoding=IBM037\n' > .gitattributes; printf 'a.txt merge=union\n' > d/.gitattributes"
+expect "...that one is refused as a conflict, naming the file" 'grep -qF "conflicts in \`d/a.txt\`" <<< "$(reason)"'
 
 check merge-main alice User; repos
 printf '* text=auto\nmerge.txt text\n' > "$T/work/branch/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs

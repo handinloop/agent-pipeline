@@ -201,13 +201,20 @@ jobs:
               refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
             fi
             # A branch's own merge attribute (merge=union, built in) would decide conflicts this
-            # is meant to refuse. --text: the branch's own attributes (`.gitattributes -diff`,
-            # `binary`) or a NUL byte would otherwise turn the diff into "Binary files differ",
-            # with no line to read; no external diff or textconv either. grep -a for the same
-            # reason; [[:space:]] covers the \r that git also splits attributes on.
+            # is meant to refuse. git reads attributes from the checked-out files, which a branch
+            # can make differ from what any diff shows (working-tree-encoding, say), so the guard
+            # is not a reading of the diff: $GIT_DIR/info/attributes outranks every .gitattributes
+            # in the tree, and `* merge=text` there leaves the merge git's own, which reports
+            # every conflict (a binary file still falls back to a binary merge, and conflicts).
+            mkdir -p "$(git rev-parse --git-path info)"
+            printf '* merge=text\n' > "$(git rev-parse --git-path info/attributes)"
+            # Then, for a clearer refusal than the conflict, say so when the branch's own diff of
+            # a .gitattributes visibly adds one. --text and grep -a: the branch's attributes
+            # (`-diff`, `binary`) or a NUL would otherwise hide the lines; LC_ALL=C: a byte that
+            # isn't UTF-8 would stop `.*`; ["[:space:]]: a quoted pattern needs no blank after it.
             if git diff --text --no-ext-diff --no-textconv --no-renames --no-color \
                  "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' \
-                 | grep -aqE '^\+.*[[:space:]][!-]?merge([[:space:]=]|$)'; then
+                 | LC_ALL=C grep -aqE '^\+.*["[:space:]][!-]?merge([[:space:]=]|$)'; then
               refuse "\`$BRANCH\` changes a \`merge\` attribute in \`.gitattributes\`, which could resolve conflicts silently. Merge it by hand and push."
             fi
             if ! g merge --no-ff --no-commit "refs/remotes/origin/$DEFAULT" > "$W/err" 2>&1; then

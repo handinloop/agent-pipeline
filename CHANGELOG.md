@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-- **`merge-main` reads a branch's `.gitattributes` as text.** Its refusal of a branch that
-  adds a `merge` attribute could be bypassed: the branch's own `.gitattributes -diff` (or
-  `binary`, or a NUL byte in the file) made the check's `git diff` print "Binary files
-  differ", so a `merge=union` beside it went unseen and a conflict merged silently. The
-  check now diffs with `--text` (and no external diff or textconv), and also catches
-  `!merge`. Callers need no change.
+- **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict.** Its check
+  for a branch that adds a `merge` attribute read the branch's diff, and could be bypassed:
+  the branch's own `.gitattributes -diff` or `binary`, a NUL byte, a byte that isn't UTF-8, a
+  quoted pattern with no blank after it, or `working-tree-encoding` (which makes the
+  checked-out file differ from the blob) each let a `merge=union` through, and the conflict
+  merged silently. The merge now runs with `* merge=text` in the clone's
+  `.git/info/attributes`, which outranks every `.gitattributes` in the tree, so git reports
+  every conflict whatever the branch's attributes say; the diff check stays, hardened, for a
+  clearer refusal. Callers need no change.
 
 ## 0.7.3
 

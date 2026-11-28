@@ -13,6 +13,6 @@ permissions:
   statuses: write
 jobs:
   ci:
-    uses: handinloop/agent-pipeline/.github/workflows/ci-required.yml@v0.7.1
+    uses: handinloop/agent-pipeline/.github/workflows/ci-required.yml@v0.7.2
     with:
       workflows: '["ci"]'        # the same names, as a JSON array

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.1
+
 - **A QA run that writes no verdict says why.** On handinloop/books#151 QA stopped twice
   with "quiet run: no verdict written", and its log held only `permission_denials_count: 1`.
   QA and the scoper now keep a scrubbed transcript (the `agent-transcript-<stage>-*`

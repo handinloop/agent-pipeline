@@ -294,7 +294,7 @@ jobs:
             git -c core.hooksPath=/dev/null commit -q --no-verify -F "$W/msg"
           # Through the environment, never written to .git/config. No force: a branch that
           # moved since the checkout is refused by GitHub.
-          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$auth"
           if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \

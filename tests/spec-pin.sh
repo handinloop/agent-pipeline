@@ -48,5 +48,19 @@ expect "a closed PR at the commit doesn't count: passes" '[ "$rc" = 0 ]'
 new_case; fx "repos/o/r/pulls/9" '{"state":"open"}'; fx "repos/o/r/issues/5/comments?per_page=100" '[]'; run_step "$wf" "$step"
 expect "the PRs at the commit can't be listed: fails closed" '[ "$rc" = 1 ] && grep -q "re-run this check" "$T/stdout"'
 
+# An approved spec: the PR head is fetched, with the job's token (a private repository
+# refuses an anonymous fetch), and the unchanged spec passes.
+new_case
+o="$T/origin.git"; w="$T/work"; git init -q --bare "$o"; git -C "$w" init -q -b main
+mkdir -p "$w/docs/specs"; echo "# Spec: #5" > "$w/docs/specs/issue-5.md"
+git -C "$w" add docs && git -C "$w" -c user.name=t -c user.email=t@t commit -q -m spec
+git -C "$w" remote add origin "$o"; git -C "$w" -c push.negotiate=false push -q origin HEAD:refs/pull/9/head
+blob=$(git -C "$w" rev-parse HEAD:docs/specs/issue-5.md)
+fx "repos/o/r/commits/$SHA/pulls?per_page=100" "[$(pr 9 agent/issue-5)]"
+fx "repos/o/r/pulls/$PR" '{"state":"open"}'
+fx "repos/o/r/issues/5/comments?per_page=100" "[{\"user\":{\"login\":\"github-actions[bot]\"},\"created_at\":\"t\",\"updated_at\":\"t\",\"body\":\"<!-- agent:spec-approved v1 sha=$SHA blob=$blob -->\"}]"
+run_step "$wf" "$step"
+expect "approved and unchanged: passes, fetched with the job's token" '[ "$rc" = 0 ] && grep -q "the one a person approved" "$T/stdout" && fetched_with_token'
+
 [ "$fail" = 0 ] && echo "spec-pin: all cases pass"
 exit "$fail"

@@ -39,6 +39,7 @@ labelled() { jq -e 'select(.args[0:3] == ["issue","edit","5"] and (.args | index
 new_case; repo
 route '[]'
 expect "first attempt: goes, and is recorded" '[ "$rc" = 0 ] && go_on && labelled'
+expect "the branch is fetched with the job's token, not anonymously" 'fetched_with_token'
 
 # Two recorded attempts: a third still goes.
 new_case; repo

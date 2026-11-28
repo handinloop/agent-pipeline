@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Private repositories: the builder, CI fixer, QA and `spec / pin` fetch with the job's
+  token.** Their checkouts keep no credentials (`persist-credentials: false`), and the
+  `git fetch` that followed went out anonymously, which a private repository refuses. On
+  handinloop/books the builder refused every approval as "no branch agent/issue-150",
+  though the branch was there. QA, the CI fixer and `spec / pin` (on an approved agent PR)
+  would have failed the same way. Each fetch now sends the step's `GITHUB_TOKEN` as an HTTP
+  header through the environment, as `apply-patch` already did for its push: it is never
+  written to `.git/config`. The header is built with `base64 | tr -d '\n'`, not GNU-only
+  `base64 -w0`, so QA's job (and `apply-patch`'s) also works on a macOS self-hosted runner.
+  Callers need no change. `tests/fetch-auth.sh` fails on any workflow that fetches another
+  way, and the route and spec-pin tests check the token reaches the fetch.
+
 - **Releases are prepared by a script and tagged by a workflow** (#15).
   `scripts/release.py X.Y.Z` moves the Unreleased entries into a `## X.Y.Z` section and every
   starter and README pin to `@vX.Y.Z`, refusing (and changing nothing) when the version isn't

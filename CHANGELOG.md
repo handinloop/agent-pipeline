@@ -7,9 +7,10 @@
   repository failed the scoper's, builder's, QA's and CI fixer's publish jobs (and the CI
   fixer's route) with only a red run. A step after each mint now posts one "Not done" note,
   as `github-actions[bot]` with the job's own token, naming the input, the secret and the
-  installation, then stays red; it shares 0.6.0's setup-note marker, so it isn't repeated
-  while it's the latest comment. `tests/mint-note.sh` covers the note and checks every router
-  mint is followed by it. Callers need no change.
+  installation, then stays red. It has its own marker, apart from the credential note's, so
+  neither hides the other, and it isn't repeated while it's the latest comment. The CI fixer's
+  copies stay quiet on a stale run or a PR a person owns, as its route does. `tests/mint-note.sh`
+  covers the note and checks every router mint is followed by it. Callers need no change.
 
 ## 0.7.2
 

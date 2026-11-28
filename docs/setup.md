@@ -169,8 +169,10 @@ Run each of these on a test issue and check the result:
 
 ## Day to day
 
-- **Restart a stage:** answer the escalation, remove `needs-human:blocked`, then remove and
-  re-add the stage label (`agent:scoping` or `agent:build`).
+- **Restart a stage:** answer the escalation. For a build, remove and re-add `agent:build`
+  with `needs-human:blocked` still on: the approval removes it, and while the PR is already
+  at QA, a revise round or the merge gate, a build without it is refused as "already
+  built". For scoping, remove `needs-human:blocked`, then remove and re-add `agent:scoping`.
 - **Change an approved spec:** edit it on the branch, then remove and re-add `agent:build`.
   That records a new approval.
 - **Let an agent change protected paths:** an admin or maintainer adds `allow:risk-2` to the

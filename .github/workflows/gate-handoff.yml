@@ -112,7 +112,7 @@ jobs:
             needs-human:spec-approval) next='Read the spec on the draft pull request. Approve it by adding `agent:build` (admin or maintain role), or say here what to change.' ;;
             needs-human:clarify) next='Answer the open questions or split the issue, then re-add `agent:scoping`.' ;;
             needs-human:review) next='Read the QA verdict and the pull request, then merge or request changes.' ;;
-            needs-human:blocked) next='Read the escalation, answer or fix it, remove `needs-human:blocked`, then re-add the stage label.' ;;
+            needs-human:blocked) next='Read the escalation and answer or fix it. To build again, re-add `agent:build` with `needs-human:blocked` still on (the approval removes it). For any other stage, remove `needs-human:blocked`, then re-add the stage label.' ;;
             *) next='Read the last agent comment.' ;;
           esac
           extra=""

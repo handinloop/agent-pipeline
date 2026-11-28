@@ -75,7 +75,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | A machine account (or a Claude cloud session) approves a spec | `agent:build` counts only from the admin or maintain role (`role_name`); refusals end green with a comment |
 | The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |
 | The builder edits the spec it was approved against | `spec-pin` (required check) |
-| Another PR at an agent PR's head commit inherits its green checks (a check or status belongs to a commit) | `spec-pin` fails any PR whose head commit another open PR shares, when either is an agent's branch |
+| Another PR at an agent PR's head commit inherits its green checks (a check or status belongs to a commit) | `spec-pin` fails any PR whose head commit another open PR shares, a fork's included, when either is an agent's branch in this repository; the copy's failing check, on the same commit, turns the agent PR red too until the copy is closed and the agent PR's check re-run |
 | A person re-adds `agent:build` and starts a second build of finished work | the builder's route refuses it on a closed issue, or while the PR is at `agent:qa`, `agent:revise` or `needs-human:review` with nothing blocked; a restart (`needs-human:blocked`) still builds |
 | Path-filtered CI can't be a required check by name, so a PR could merge before a CI run it should have had | the optional `ci-required` status, set from the default branch's copy on `workflow_run`, from every run of the listed workflows on the commit |
 | The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |

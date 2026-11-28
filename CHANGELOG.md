@@ -3,14 +3,16 @@
 ## Unreleased
 
 - **Before-1.0 items from #9:**
-  - **`spec-pin` fails a PR whose head commit another open PR shares**, when either is an
-    agent's branch: a commit's checks and statuses count for every PR at it, so a copy of an
-    agent PR would inherit its green `spec / pin` and `agent-qa`.
+  - **`spec-pin` fails a PR whose head commit another open PR shares**, a fork's included,
+    when either is an agent's branch in this repository: a commit's checks and statuses
+    count for every PR at it, so a copy of an agent PR would inherit its green `spec / pin`
+    and `agent-qa`. A closed copy's re-run passes.
   - **A re-added `agent:build` on finished work is refused**: on a closed issue, or while
     its PR is at `agent:qa`, `agent:revise` or `needs-human:review` with nothing blocked. To
     build again, add `needs-human:blocked` first.
   - **`ci-required.yml`** (optional, with a starter caller): one required status for
-    path-filtered CI, set on `workflow_run` from every run of the listed workflows.
+    path-filtered CI, set on `workflow_run` from every run of the listed workflows. A
+    cancelled run that a later run of the same workflow superseded doesn't count.
   - **No `git` wrapper:** since #4 the only agents with `git` also have the build tools,
     so a wrapper would close nothing (`docs/architecture.md`, "What is left over").
 - **The default `model` inputs move with releases** (#9). Today `claude-opus-5-5` for the
@@ -59,15 +61,19 @@
   not a sandbox. The builder's instructions point at the CI log file it is given.
   CONTRIBUTING runs `selftest`'s own commands and describes the pinned-tag releases.
 
-**Upgrading callers:** optionally add `agent-ci-required.yml` and require `ci-required`
-if your CI is path-filtered. To start a second build of an issue already built, add
-`needs-human:blocked` before re-adding `agent:build`.
+**Upgrading callers:**
 
-**Upgrading callers:** run `scripts/create-labels.sh` again for the new `agent:ci-fix`
-label; without it the CI fixer stops (red) before an attempt. No caller changes. A
-branch in flight starts with a fresh budget: its earlier `fix(ci):` commits no longer
-count. The CI fixer's route runs one at a time per branch, so two CI workflows failing
-on one commit can't both spend the same attempt.
+- **`agent-spec-pin.yml` grants `pull-requests: read`** (add it to the caller's
+  `permissions:`). `spec-pin` lists the pull requests at the head commit; without the
+  permission, a private repository's `spec / pin` fails on every pull request.
+- **Run `scripts/create-labels.sh` again** for the new `agent:ci-fix` label; without it the
+  CI fixer stops (red) before an attempt. A branch in flight starts with a fresh budget:
+  its earlier `fix(ci):` commits no longer count. The CI fixer's route runs one at a time
+  per branch, so two CI workflows failing on one commit can't both spend the same attempt.
+- **To build an issue again once it's built**, re-add `agent:build` with
+  `needs-human:blocked` still on; without it the build is refused as "already built".
+- **Optionally**, add `agent-ci-required.yml` and require `ci-required` if your CI is
+  path-filtered. Its starter caller pins this release, so take it from the release's tag.
 
 ## 0.3.0
 

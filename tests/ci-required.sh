@@ -8,7 +8,7 @@ wf=.github/workflows/ci-required.yml
 step="Set the status"
 SHA=0123456789abcdef0123456789abcdef01234567
 export GH_TOKEN=t SHA CONTEXT=ci-required WORKFLOWS='["ci","lint"]'
-run() { printf '{"name":"%s","status":"%s","conclusion":%s}' "$1" "$2" "$3"; }
+run() { printf '{"name":"%s","status":"%s","conclusion":%s,"created_at":"%s"}' "$1" "$2" "$3" "${4:-2026-11-28T00:00:00Z}"; }
 status() { # $1 the runs on the commit
   fx "repos/o/r/actions/runs?head_sha=$SHA&per_page=100" "{\"workflow_runs\":[$1]}"
   run_step "$wf" "$step"
@@ -26,6 +26,15 @@ expect "one failed: failure, naming it" '[ "$(posted)" = state=failure ] && grep
 
 new_case; status "$(run ci completed '"cancelled"')"
 expect "cancelled counts as failed" '[ "$(posted)" = state=failure ]'
+
+new_case; status "$(run ci completed '"cancelled"' 2026-11-28T00:00:00Z),$(run ci completed '"success"' 2026-11-28T00:05:00Z)"
+expect "a cancelled run a later run superseded doesn't count" '[ "$(posted)" = state=success ]'
+
+new_case; status "$(run ci completed '"success"' 2026-11-28T00:00:00Z),$(run ci completed '"cancelled"' 2026-11-28T00:05:00Z)"
+expect "the latest run cancelled still counts" '[ "$(posted)" = state=failure ]'
+
+new_case; status "$(run ci completed '"failure"' 2026-11-28T00:00:00Z),$(run ci completed '"success"' 2026-11-28T00:05:00Z)"
+expect "a failed run still counts after a later success" '[ "$(posted)" = state=failure ]'
 
 new_case; status "$(run ci completed '"success"'),$(run ci completed '"failure"')"
 expect "an older failing run of the same workflow still counts" '[ "$(posted)" = state=failure ]'

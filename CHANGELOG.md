@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.0
+
+**Tagged before this section existed.** `v0.6.0` was created directly on #17's merge
+(`fd48141`), without the release pull request, so at that tag these entries are still under
+Unreleased and the starter callers and README pin `@v0.5.0`. The workflows at the tag are
+the ones described here. A caller copied from the `v0.6.0` starter should pin `@v0.6.0`
+(or `fd48141`) itself.
+
 - **Private repositories: the builder, CI fixer, QA and `spec / pin` fetch with the job's
   token.** Their checkouts keep no credentials (`persist-credentials: false`), and the
   `git fetch` that followed went out anonymously, which a private repository refuses. On
@@ -23,7 +31,7 @@
   moves a tag. `tests/release.sh` takes an optional tree
   to check. This repository's own process only: callers need no change.
 
-- **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they
+- **The starter callers and README pin `@v0.5.0`** (at the time; `@v0.6.0` now), and `tests/release.sh` checks that they
   pin the newest release in this file. `v0.4.0` and `v0.5.0` shipped their starter pinning
   `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their
   `agent-ci-required.yml` could never start, since v0.3.0 has no `ci-required.yml`.

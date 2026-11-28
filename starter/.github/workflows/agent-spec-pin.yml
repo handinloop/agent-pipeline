@@ -9,4 +9,4 @@ permissions:
   pull-requests: read            # spec-pin lists the pull requests at the head commit
 jobs:
   spec:
-    uses: handinloop/agent-pipeline/.github/workflows/spec-pin.yml@v0.5.0
+    uses: handinloop/agent-pipeline/.github/workflows/spec-pin.yml@v0.6.0

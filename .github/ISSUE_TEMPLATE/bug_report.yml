@@ -15,7 +15,7 @@ body:
     id: release
     attributes:
       label: Release
-      description: The tag or commit your callers pin, e.g. `v0.5.0`.
+      description: The tag or commit your callers pin, e.g. `v0.6.0`.
     validations:
       required: true
   - type: dropdown

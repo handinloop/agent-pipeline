@@ -18,7 +18,7 @@ new_case() {
   ln -s "$lib/gh" "$T/bin/gh"
   # git, logging each fetch's extra header: a private repository refuses an anonymous fetch.
   # shellcheck disable=SC2016  # the script is written out literally
-  printf '#!/usr/bin/env bash\nif [ "${1:-}" = fetch ]; then printf "%%s=%%s\\n" "${GIT_CONFIG_KEY_0:-}" "${GIT_CONFIG_VALUE_0:-}" >> "$GIT_FETCH_LOG"; fi\nexec "$REAL_GIT" "$@"\n' > "$T/bin/git"
+  printf '#!/usr/bin/env bash\na=("$@"); while [[ "${a[0]:-}" == -[Cc] ]]; do a=("${a[@]:2}"); done; if [ "${a[0]:-}" = fetch ]; then printf "%%s=%%s\\n" "${GIT_CONFIG_KEY_0:-}" "${GIT_CONFIG_VALUE_0:-}" >> "$GIT_FETCH_LOG"; fi\nexec "$REAL_GIT" "$@"\n' > "$T/bin/git"
   chmod +x "$T/bin/git"
 }
 REAL_GIT=$(command -v git)

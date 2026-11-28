@@ -133,7 +133,7 @@ jobs:
           # git fetch with this job's token, through the environment, never written to .git/config:
           # the checkout keeps no credentials, and a private repository refuses an anonymous fetch.
           fetch() {
-            local auth; auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+            local auth; auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
             echo "::add-mask::$auth"
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git fetch "$@"

@@ -104,12 +104,13 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
   merge. A `git` wrapper (only safe subcommands, no `-c`) would close nothing here: the
   only jobs with `Bash(git:*)` also have the build tools. If you set `build-tools` to
   empty, `git` alone still runs programs through `-c` and aliases.
-- **An agent writes only what its allow rules name.** The scoper, QA and the Jira scoper may
-  write only their `.agent-out/` file: `Edit(./.agent-out/<file>)`, which covers the Write
-  tool too. A `Write(<path>)` rule grants nothing. claude-code-action runs a job that passes
-  `allowed_bots` (QA, the builder, the CI fixer, the Jira scoper) in Claude Code's default
-  permission mode, not auto mode, so a write no rule covers is refused. QA's verdict was
-  refused this way on handinloop/books#151 until 0.7.2. `tests/allowed-tools.sh` keeps it so.
+- **An agent writes only what its allow rules name.** Every agent job runs Claude Code with
+  `--permission-mode default`, so a call no allow rule covers is refused. claude-code-action
+  would otherwise pick auto mode for a job without `allowed_bots` (the scoper, a Jira scoper
+  without it), and auto mode can allow what no rule names. The scoper, QA and the Jira scoper
+  may write only their `.agent-out/` file: `Edit(./.agent-out/<file>)`, which covers the
+  Write tool too. A `Write(<path>)` rule grants nothing: QA's verdict was refused this way on
+  every run on handinloop/books#151. `tests/allowed-tools.sh` keeps both so.
 - **The builder job holds the builder App token while it runs code**, so a hijacked
   builder could push to any branch the token reaches (not only `agent/*`; nothing in
   GitHub limits an App to a branch prefix) or edit PRs, though not issues or workflows.

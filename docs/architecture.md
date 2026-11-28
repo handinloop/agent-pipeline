@@ -138,8 +138,8 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
   `job_workflow_ref` instead (docs/authentication.md, Option 3).
 - **Transcripts** are kept, scrubbed, by the builder, scoper and QA jobs, as the run's
   `agent-transcript-<stage>-*` artifact for 7 days. When QA writes no verdict, its "quiet run"
-  escalation quotes the tool calls the agent was refused and its last message. The CI fixer
-  keeps none yet.
+  escalation (or a failed review's) quotes the tool calls the agent was refused and its last
+  message. The CI fixer and the Jira scoper keep none yet.
 - **The person landing a patch decides on what they read.** `apply-patch` guarantees the
   bytes match the comment they were shown, not that the change is safe; read workflow
   diffs as carefully as any other change to CI.

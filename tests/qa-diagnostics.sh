@@ -37,6 +37,16 @@ expect "scrub: an unreadable transcript is still kept, with an empty diag" '[ "$
 new_case; IN="" run_step "$wf" "$step"
 expect "scrub: no execution file: nothing, and green" '[ "$rc" = 0 ] && [ ! -e "$T/transcript" ]'
 
+new_case
+execution '""' '[]' '{"type":"assistant","message":"not a dict"},{"type":"assistant","message":{"content":"nor a list"}},'
+IN="$T/exec.json" run_step "$wf" "$step"
+expect "scrub: malformed assistant messages: diag still written, no message" '[ "$rc" = 0 ] && [ "$(diag .last)" = "" ]'
+
+new_case
+execution '"done"' '[{"tool_name":"Read","tool_input":{"file_path":"/x"}}]'
+IN="$T/exec.json" run_step .github/workflows/scoper.yml "$step"
+expect "scrub, the scoper copy: transcript and diag written" '[ "$rc" = 0 ] && [ -s "$T/transcript/transcript.json" ] && [ "$(diag ".denials[0].tool")" = Read ]'
+
 # The publish step's quiet-run escalation.
 step="Post the verdict, set the status, route"
 export PR=9 BRANCH=agent/issue-5 RESULT=success SHA=abc123 MAX_ROUNDS=3 ROUTER_BOT='router[bot]' ROUTER_TOKEN=rt
@@ -47,11 +57,21 @@ new_case; quiet '{"denials":[{"tool":"Bash","input":"{\"command\": \"go test ./.
 expect "quiet run: still blocked, naming the run" 'comment | head -1 | grep -q "^<!-- agent:escalation v1 --> \*\*QA stopped:\*\* quiet run: no verdict written. Run: "'
 expect "quiet run: names the refused call" 'comment | grep -q "Tool calls the agent was refused:" && comment | grep -q "^- \` Bash \` .*go test"'
 expect "quiet run: quotes the last message in a fence" 'comment | grep -q "The agent.s last message:" && comment | grep -qx "\`\`\`" && comment | grep -q "Here is my verdict."'
-expect "quiet run: the agent's marker is neutralised" '[ "$(comment | grep -c "<!-- agent:")" = 1 ] && comment | grep -q "&lt;!-- agent:qa"'
+expect "quiet run: the agent's marker is neutralised" '[ "$(comment | grep -c "<!-- agent:")" = 1 ] && comment | grep -q "<! -- agent:qa"'
 expect "quiet run: points at the transcript artifact" 'comment | grep -q "agent-transcript-qa-"'
 
 new_case; quiet '{"denials":[],"last":"see ghp_abcdefghijklmnopqrstuvwxyz0123"}'
 expect "quiet run: a secret-like string: nothing quoted" 'comment | grep -q "secret-like string" && ! comment | grep -q "ghp_abc"'
+
+new_case; quiet '{"denials":[],"last":"Text with ```go\ncode\n``` and ````four````"}'
+expect "quiet run: a fence longer than any backtick run in the message" 'comment | grep -qx "\`\`\`\`\`" && comment | grep -q "\`\`\`\`four"'
+
+new_case; quiet '{"denials":[{"tool":"Read","input":"{\"file_path\": \"github_pat_abcdefghijklmnopqrstuv1234\"}"}],"last":"ok"}'
+expect "quiet run: a secret-like string in a refused input: nothing quoted" 'comment | grep -q "secret-like string" && ! comment | grep -q "github_pat_"'
+
+new_case; mkdir -p "$T/diag"; printf '%s' '{"denials":[{"tool":"Bash","input":"{}"}],"last":"ran out of turns"}' > "$T/diag/diag.json"
+RESULT=failure run_step "$wf" "$step"
+expect "a failed review: the escalation quotes the clues too" 'comment | grep -q "QA stopped:" && comment | grep -q "ran out of turns" && comment | grep -q "\` Bash \`"'
 
 new_case; quiet '{"denials":[],"last":""}'
 expect "quiet run: nothing refused, no message: says so" 'comment | grep -q "No tool call was refused." && ! comment | grep -q "last message"'

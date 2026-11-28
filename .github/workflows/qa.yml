@@ -223,8 +223,10 @@ jobs:
           last = result.get("result") if isinstance(result.get("result"), str) else ""
           if not last.strip():
               for m in reversed(msgs):
-                  content = (m.get("message") or {}).get("content") if m.get("type") == "assistant" else None
-                  texts = [b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text"]
+                  msg = m.get("message") if m.get("type") == "assistant" else None
+                  content = msg.get("content") if isinstance(msg, dict) else None
+                  content = content if isinstance(content, list) else []
+                  texts = [str(b.get("text", "")) for b in content if isinstance(b, dict) and b.get("type") == "text"]
                   if any(x.strip() for x in texts):
                       last = "\n".join(texts)
                       break
@@ -364,15 +366,16 @@ jobs:
             label --remove-label agent:qa --add-label needs-human:blocked
             { echo "<!-- agent:escalation v1 --> **QA stopped:** $1 Run: $run_url"; echo "${2:-}"; } | gh pr comment "$PR" -R "$R" --body-file -
             exit 0; }
-          # A quiet run's clues, from the review job's diag.json: the tool calls the agent was
-          # refused and its last message, quoted as data (the agent's words, never markers).
+          # A stopped run's clues, from the review job's diag.json: the tool calls the agent was
+          # refused and its last message, quoted as data (the agent's words; `<!--` becomes `<! --`,
+          # so it can't read as a marker).
           clues() {
             local f="$RUNNER_TEMP/diag/diag.json"
             [ -s "$f" ] || return 0
             if has_secret "$f"; then echo; echo "The agent's transcript held a secret-like string, so none of it is quoted here."; return 0; fi
             jq -r '
-              def code: gsub("<!--"; "&lt;!--") | ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + " " + . + " " + $t;
-              def block: gsub("<!--"; "&lt;!--") | ([scan("`{3,}") | length] | max // 0) as $n | ("`" * ([$n + 1, 3] | max)) as $t | $t + "\n" + . + "\n" + $t;
+              def code: gsub("<!--"; "<! --") | ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + " " + . + " " + $t;
+              def block: gsub("<!--"; "<! --") | ([scan("`{3,}") | length] | max // 0) as $n | ("`" * ([$n + 1, 3] | max)) as $t | $t + "\n" + . + "\n" + $t;
               "",
               (if (.denials // []) | length > 0
                then "Tool calls the agent was refused:", ((.denials // [])[] | "- " + (.tool | tostring | code) + " " + (.input | tostring | code))
@@ -380,7 +383,7 @@ jobs:
               (if (.last // "") | length > 0 then "", "The agent'"'"'s last message:", "", (.last | block) else empty end),
               "", "The scrubbed transcript is the run'"'"'s `agent-transcript-qa-*` artifact, kept 7 days."
             ' "$f" 2> /dev/null || true; }
-          [ "$RESULT" = success ] || block "$(ended review "$RESULT")"
+          [ "$RESULT" = success ] || block "$(ended review "$RESULT")" "$(clues)"
           [ -s "$out/verdict.md" ] || block "quiet run: no verdict written." "$(clues)"
           has_secret "$out/verdict.md" && block "the verdict contained a secret-like string, so it was withheld."
           { echo '<!-- agent:qa v1 -->'; grep -v '<!-- agent:' "$out/verdict.md" || true; } | gh pr comment "$PR" -R "$R" --body-file -

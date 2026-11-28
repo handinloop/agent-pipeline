@@ -5,8 +5,8 @@
 - **A QA run that writes no verdict says why.** On handinloop/books#151 QA stopped twice
   with "quiet run: no verdict written", and its log held only `permission_denials_count: 1`.
   QA and the scoper now keep a scrubbed transcript (the `agent-transcript-<stage>-*`
-  artifact, 7 days), as the builder does, and QA's "quiet run" escalation lists the tool calls
-  the agent was refused and quotes its last message (fenced, its markers neutralised, and
+  artifact, 7 days), as the builder does, and QA's "quiet run" escalation (and a failed review's) lists the tool
+  calls the agent was refused and quotes its last message (fenced, `<!--` broken up, and
   withheld if it holds anything secret-like). Callers need no change.
 
 ## 0.7.0

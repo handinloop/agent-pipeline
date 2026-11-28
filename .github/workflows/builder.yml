@@ -407,6 +407,37 @@ jobs:
           private-key: ${{ secrets.ROUTER_APP_PRIVATE_KEY }}
           permission-issues: write
           permission-pull-requests: write
+      # The router App's token couldn't be minted (an empty client ID, a wrong key, the App not
+      # installed): without it this job can't post its result or move labels, so say why on the
+      # issue or PR with the job's own token, once (its own marker, apart from the credential
+      # note's, so neither hides the other), and stay red.
+      - name: Say the App token couldn't be minted
+        if: failure() && steps.router.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          TELL=${N:-${PR:-}}
+          [[ "$TELL" =~ ^[0-9]+$ ]] || { echo "::error::the router App's token couldn't be minted"; exit 1; }
+          # The CI fixer stays quiet on a run its branch moved on from, and on a PR a person owns.
+          if [ "${STALE:-}" = true ]; then echo "::error::the router App's token couldn't be minted"; exit 1; fi
+          if [ -n "${TESTED:-}" ] && gh pr view "$TELL" -R "$R" --json labels,headRefOid \
+              | jq -e --arg t "$TESTED" '.headRefOid != $t or any(.labels[]; .name == "needs-human:blocked")' > /dev/null; then
+            echo "::error::the router App's token couldn't be minted"; exit 1
+          fi
+          m='<!-- agent:app-token v1 -->'
+          last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r \
+            'add // [] | last // {} | if .user.login == "github-actions[bot]" and .created_at == .updated_at then .body else "" end')
+          if [[ "$last" != "$m"* ]]; then
+            msg="$m **Not done:** the router App's token couldn't be minted, so this stage couldn't post its result or move labels."
+            msg+=" Check the \`router-app-client-id\` input (the starter passes \`vars.AGENT_ROUTER_CLIENT_ID\`), the \`ROUTER_APP_PRIVATE_KEY\` secret, and that the App is installed on this repository (docs/setup.md)."
+            msg+=" Then re-run all jobs of $RUN_URL."
+            printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+          fi
+          echo "::error::the router App's token couldn't be minted"
+          exit 1
       - name: Hand on to QA, or stop
         env:
           GH_TOKEN: ${{ github.token }}

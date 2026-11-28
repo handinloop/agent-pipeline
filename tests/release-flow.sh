@@ -111,5 +111,43 @@ sed -i 's#qa.yml@v0.5.0#qa.yml@v0.6.0#' "$D/starter/.github/workflows/agent-qa.y
 tagstep
 expect "a later fix doesn't make the bad release commit taggable" '[ "$rc" != 0 ] && ! created'
 
+# History shapes the walk exists for.
+# The heading arrives through a merge commit: the commit that wrote it isn't first-parent.
+tree "$entries"; g() { git -C "$D" "$@"; }
+g checkout -q -b rel; release 0.6.0; g commit -qam "Release 0.6.0"; g checkout -q main
+echo other > "$D/other.txt"; g add -A; g commit -qm "other work"
+g merge -q --no-ff rel -m "Merge the release"; M=$(g rev-parse HEAD)
+tagstep
+expect "merge commit: tags the merge" '[ "$rc" = 0 ] && target_is "$M"'
+# The heading removed, then added again: the re-add is the release.
+released; cp "$D/CHANGELOG.md" "$D/.cl"
+g show HEAD~1:CHANGELOG.md > "$D/CHANGELOG.md"; g commit -qam "back out the heading"
+cp "$D/.cl" "$D/CHANGELOG.md"; rm "$D/.cl"; g commit -qam "Release 0.6.0 again"; R3=$(g rev-parse HEAD)
+tagstep
+expect "removed and re-added: tags the re-add" '[ "$rc" = 0 ] && target_is "$R3"'
+# Older commits have no CHANGELOG.md at all.
+tree "$entries"; g rm -q --cached CHANGELOG.md; g commit -q --amend -m "base, no changelog"
+release 0.6.0; g add -A; g commit -qm "Release 0.6.0, the first changelog"; R1=$(g rev-parse HEAD)
+tagstep
+expect "no CHANGELOG.md before: tags the commit that added it" '[ "$rc" = 0 ] && target_is "$R1"'
+# A release split over two commits and rebase-merged: the heading's commit lacks the pins.
+tree "$entries"; release 0.6.0; g commit -qm "changelog" -- CHANGELOG.md; g commit -qam "pins"
+tagstep
+expect "rebase-merged split release: red, no tag, says why" '[ "$rc" != 0 ] && ! created && grep -q "rebase-merged" "$T/stdout"'
+
+# Nits: a section of blank lines, and a CRLF CHANGELOG, are red rather than a release.
+tree "$entries"; release 0.6.0
+python3 - "$D/CHANGELOG.md" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+open(p, "w").write(re.sub(r"(## 0\.6\.0\n).*?(\n## 0\.5\.0)", r"\1\n\n\2", s, flags=re.S))
+PY
+g commit -qam "Release 0.6.0, empty"
+tagstep
+expect "empty section: red, no tag" '[ "$rc" != 0 ] && ! created && grep -q "section is empty" "$T/stdout"'
+released; sed -i 's/$/\r/' "$D/CHANGELOG.md"; g commit -qam crlf
+tagstep
+expect "CRLF CHANGELOG: red, no tag" '[ "$rc" != 0 ] && ! created && grep -q "CR line endings" "$T/stdout"'
+
 [ "$fail" = 0 ] && echo "release flow: all cases pass"
 exit "$fail"

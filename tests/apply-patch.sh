@@ -154,7 +154,7 @@ expect "...that one is refused as a conflict, naming the file" 'grep -qF "confli
 # both sides change a.txt. Only the info/attributes override stops these, as a conflict.
 from_main_case() { # name main-attributes branch-script
   check merge-main alice User; repos
-  printf "$2" > "$T/up/.gitattributes"; git -C "$T/up" add -A; git -C "$T/up" commit -qm attrs
+  printf '%b' "$2" > "$T/up/.gitattributes"; git -C "$T/up" add -A; git -C "$T/up" commit -qm attrs
   git -C "$T/work/branch" pull -q --no-rebase origin main
   ( cd "$T/work/branch" && echo branch > a.txt && eval "$3" ) || fail=1
   git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm branch

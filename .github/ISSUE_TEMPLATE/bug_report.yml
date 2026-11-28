@@ -15,7 +15,8 @@ body:
     id: release
     attributes:
       label: Release
-      description: The tag or commit your callers pin, e.g. `v0.6.0`.
+      description: The release tag (`vX.Y.Z`) or commit SHA after the `@` in your callers' `uses:` lines.
+      placeholder: vX.Y.Z or a commit SHA
     validations:
       required: true
   - type: dropdown

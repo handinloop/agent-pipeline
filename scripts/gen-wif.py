@@ -75,7 +75,12 @@ def convert(name, src):
     # The route's "exactly one credential" check: the inputs are required instead.
     t = sub_once(t, r"^ +HAS_OAUTH: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN != '' \}\}\n", "", "HAS_OAUTH")
     t = sub_once(t, r"^ +HAS_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY != '' \}\}\n", "", "HAS_KEY")
-    t = sub_once(t, r'^ +if \[ "\$HAS_OAUTH" = "\$HAS_KEY" \]; then\n.*\n +fi\n', "", "the credential check")
+    t = sub_once(t, r'^( +)if (?:\[ "\$ok" = true \] && )?\[ "\$HAS_OAUTH" = "\$HAS_KEY" \]; then\n(?:.*\n)*?\1fi\n', "", "the credential check")
+    # The setup job that says a credential is missing, and the outputs that start it.
+    if name != "jira-scoper.yml":
+        t = sub_once(t, r"^  setup: .*\n(?:(?!  [a-z][a-z-]*:).*\n)*", "", "the setup job")
+        t = sub_once(t, r"^      setup: \$\{\{ steps\.\w+\.outputs\.setup \}\}\n"
+                        r"      tell: \$\{\{ steps\.\w+\.outputs\.tell \}\}\n", "", "the setup outputs")
     # The action's credential.
     t = sub_once(t, r"^          claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}\n"
                     r"          anthropic_api_key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}\n", FED_WITH,

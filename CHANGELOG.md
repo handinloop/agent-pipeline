@@ -7,6 +7,22 @@
   `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their
   `agent-ci-required.yml` could never start, since v0.3.0 has no `ci-required.yml`.
 
+- **A missing Claude credential is said on the issue or PR** (#9). The scoper, builder, QA
+  and CI fixer used to fail their first job with only an error in the run's log when neither
+  `CLAUDE_CODE_OAUTH_TOKEN` nor `ANTHROPIC_API_KEY` was set (or both were). A new `setup` job
+  now posts one "Not started" comment naming the secrets, as `github-actions[bot]`, and fails
+  the run. It is said only to someone the stage would act for: a write-role labeller's
+  `agent:build` is still refused as before, and a read-role label is still ignored. Callers
+  need no change: each already grants `issues: write` and, where the stage comments on a PR,
+  `pull-requests: write`. The `-wif` copies have no setup job.
+  - **QA** without a credential used to fail `review` and then escalate: `publish` took
+    `agent:qa` off, added `needs-human:blocked` and posted "QA stopped". Now `publish` is
+    skipped, so `agent:qa` stays on the PR with the note beside it; once a secret is set,
+    re-run the run's jobs. A write-role person's `agent:qa` is ignored as it should be,
+    where before a missing credential let it escalate the PR.
+  - **The CI fixer** checks the credential after its "branch moved on" and
+    `needs-human:blocked` checks, so it still stays quiet on a PR a person owns.
+
 ## 0.5.0
 
 - **The starter's `agent-cleanup.yml` and `agent-ci-required.yml` grant `contents: read`.**

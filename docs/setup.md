@@ -128,13 +128,7 @@ a team can't be assigned), for every risk:2 path, and for your test directories,
 agent weakening a test needs a person's sign-off. Require a reviewer on your production
 environment; agent jobs never get production credentials.
 
-## 8. Let your repository use the workflows
-
-While `handinloop/agent-pipeline` is private: in **its** settings, **Actions → General →
-Access**, allow access from repositories in the organisation. Public repositories need
-nothing.
-
-## 9. Dry run
+## 8. Dry run
 
 Run each of these on a test issue and check the result:
 
@@ -161,7 +155,7 @@ Run each of these on a test issue and check the result:
 | Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch, with a `Merged-Main` trailer; on a conflict, or an actionlint finding in a workflow that differs from the default branch's, a "Not done" comment saying which |
 | Open a pull request from a fork, from a branch named `agent/issue-1` | no agent runs |
 
-## 10. Roll out in phases
+## 9. Roll out in phases
 
 1. **Scoping only**, for about two weeks: agents write specs, people build. Move on once
    most specs are approved without heavy edits.

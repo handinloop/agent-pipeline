@@ -4,9 +4,11 @@ Reusable GitHub Actions workflows that run Claude Code agents on your issues and
 requests, with a person at every gate. The agents scope, build, review and fix; people
 approve specs, merge and deploy.
 
-> **Status: v0, private preview.** The workflows lint clean and their routing logic is
-> tested, but the pipeline has not yet run end to end on a real repository. Dry-run it
-> (docs/setup.md, step 9) before you rely on it.
+> **Status: v0.** The pipeline has run end to end on a real, private repository: an issue
+> was scoped, its spec approved, built, through CI and QA, and merged by a person. Inputs
+> and setup can still change between releases (read the [CHANGELOG](CHANGELOG.md)), and
+> every repository is different: dry-run it on yours (docs/setup.md, step 8) before you
+> rely on it.
 
 ## How it works
 
@@ -85,8 +87,6 @@ jobs:
 Callers pin a release tag, such as `@v0.7.3`; there is no moving `@v0` tag. Read the
 [CHANGELOG](CHANGELOG.md) before you move to a new release: some need caller changes.
 For the strongest pinning, use the release's commit SHA instead.
-While this repository is private, its **Settings → Actions → General → Access** must allow
-repositories in the organisation.
 
 ## Contributing and security
 

@@ -60,7 +60,8 @@ workflow code (a new input, say) waits for the release pull request that moves t
 
 Don't create a release tag yourself: a tag made before its release pull request merges ships
 without its CHANGELOG section and with the starter pinning the previous release (as
-`v0.6.0` did), and `release.yml` then does nothing, since the tag exists.
+`v0.6.0` did), and `release.yml` then does nothing, since the tag exists: it neither
+moves the tag nor creates a release with the CHANGELOG section as its notes.
 
 There is no moving major tag (`v0`): callers pin a release tag or its commit SHA, and
 move only after reading the CHANGELOG.

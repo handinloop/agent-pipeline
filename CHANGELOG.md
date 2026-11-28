@@ -31,7 +31,7 @@ the ones described here. A caller copied from the `v0.6.0` starter should pin `@
   moves a tag. `tests/release.sh` takes an optional tree
   to check. This repository's own process only: callers need no change.
 
-- **The starter callers and README pin `@v0.5.0`**, and `tests/release.sh` checks that they
+- **The starter callers and README pin `@v0.5.0`** (at the time; `@v0.6.0` now), and `tests/release.sh` checks that they
   pin the newest release in this file. `v0.4.0` and `v0.5.0` shipped their starter pinning
   `@v0.3.0`: a caller copied from either should move its pins to `@v0.5.0`. Their
   `agent-ci-required.yml` could never start, since v0.3.0 has no `ci-required.yml`.

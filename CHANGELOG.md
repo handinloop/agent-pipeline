@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.4
+
 - **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict** (#31). Its check
   for a branch that adds a `merge` attribute read the branch's diff, and could be bypassed:
   the branch's own `.gitattributes -diff` or `binary`, a NUL byte, a byte that isn't UTF-8, a

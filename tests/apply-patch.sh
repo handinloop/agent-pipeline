@@ -126,15 +126,15 @@ expect "merge: a branch's own merge attribute is refused" '! ok && grep -q "merg
 # A branch's merge attribute, however it is written, never merges a conflict: the branch and
 # the default branch both change $1, the branch's attributes ($2: a script run in the branch)
 # would union it, and the run must be refused, with $1 not merged (agent-pipeline#31).
-attrs_case() { # name file script
-  local name=$1 f=$2
+attrs_case() { # name file script [the refusal expected: the diff check's, unless given]
+  local name=$1 f=$2 want=${4:-"merge\` attribute"}
   check merge-main alice User; repos
   ( cd "$T/work/branch" && mkdir -p "$(dirname "$f")" && echo branch > "$f" && eval "$3" ) || fail=1
   git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs
   mkdir -p "$T/up/$(dirname "$f")"; echo main > "$T/up/$f"; git -C "$T/up" add -A; git -C "$T/up" commit -qm main2
   git -C "$T/work/branch" fetch -q origin
   run_step "$wf" "Apply the patch, or merge the default branch" branch
-  expect "merge: $name" '! ok && grep -qE "merge\` attribute|conflicts in" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ] && [ "$(cat "$T/work/branch/$f")" = branch ]'
+  expect "merge: $name" '! ok && grep -qF "$want" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ] && [ "$(cat "$T/work/branch/$f")" = branch ]'
 }
 attrs_case "merge=union in a nested file whose own diff is off (-diff)" d/a.txt "printf '.gitattributes -diff\na.txt merge=union\n' > d/.gitattributes"
 attrs_case "merge=union after a NUL byte" a.txt "printf '# \000\na.txt merge=union\n' > .gitattributes"
@@ -146,7 +146,8 @@ attrs_case "merge=union through a macro" a.txt "printf '[attr]m merge=union\na.t
 # No diff shows this one: the blob is working-tree-encoding's transcoding, the checked-out file
 # plain text. Only the info/attributes override stops it, as a conflict.
 attrs_case "merge=union that only the checked-out file holds (working-tree-encoding)" d/a.txt \
-  "printf 'd/.gitattributes working-tree-encoding=IBM037\n' > .gitattributes; printf 'a.txt merge=union\n' > d/.gitattributes"
+  "printf 'd/.gitattributes working-tree-encoding=IBM037\n' > .gitattributes; printf 'a.txt merge=union\n' > d/.gitattributes" \
+  'conflicts in `d/a.txt`'
 expect "...that one is refused as a conflict, naming the file" 'grep -qF "conflicts in \`d/a.txt\`" <<< "$(reason)"'
 
 # Attributes that come from the default branch, so no added line in the branch's diff shows
@@ -172,6 +173,25 @@ from_main_case "a deleted line that overrode merge=union" '* merge=union\na.txt 
 # The branch uses a macro the default branch defined: its own line never says "merge".
 from_main_case "a macro defined on the default branch" '[attr]u merge=union\n' \
   "printf '[attr]u merge=union\\na.txt u\\n' > .gitattributes"
+
+# The default branch's own -merge or binary still keeps a file both sides change from merging,
+# even where the changes don't overlap; the override would otherwise merge it.
+unmergeable_case() { # name main-attributes, then the expected outcome: refused or merged
+  check merge-main alice User; repos
+  printf '%b' "$2" > "$T/up/.gitattributes"; seq 7 > "$T/up/f.txt"; git -C "$T/up" add -A; git -C "$T/up" commit -qm attrs
+  git -C "$T/work/branch" pull -q --no-rebase origin main
+  sed -i 1s/1/B/ "$T/work/branch/f.txt"; git -C "$T/work/branch" commit -qam branch
+  sed -i 7s/7/M/ "$T/up/f.txt"; git -C "$T/up" commit -qam main2; git -C "$T/work/branch" fetch -q origin
+  run_step "$wf" "Apply the patch, or merge the default branch" branch
+  if [ "$3" = refused ]; then
+    expect "merge: $1" '! ok && grep -qF "marks \`f.txt\` unmergeable" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ] && [ "$(head -n 1 "$T/work/branch/f.txt")$(tail -n 1 "$T/work/branch/f.txt")" = B7 ]'
+  else
+    expect "merge: $1" 'ok && [ "$(head -n 1 "$T/work/branch/f.txt")$(tail -n 1 "$T/work/branch/f.txt")" = BM ]'
+  fi
+}
+unmergeable_case "the default branch's -merge on a file both sides change is refused" 'f.txt -merge\n' refused
+unmergeable_case "the default branch's binary on a file both sides change is refused" '*.txt binary\n' refused
+unmergeable_case "without it, separate changes to the same file merge" '*.md text\n' merged
 
 check merge-main alice User; repos
 printf '* text=auto\nmerge.txt text\n' > "$T/work/branch/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs

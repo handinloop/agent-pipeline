@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict.** Its check
+- **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict** (#31). Its check
   for a branch that adds a `merge` attribute read the branch's diff, and could be bypassed:
   the branch's own `.gitattributes -diff` or `binary`, a NUL byte, a byte that isn't UTF-8, a
   quoted pattern with no blank after it, or `working-tree-encoding` (which makes the
@@ -10,7 +10,10 @@
   merged silently. The merge now runs with `* merge=text` in the clone's
   `.git/info/attributes`, which outranks every `.gitattributes` in the tree, so git reports
   every conflict whatever the branch's attributes say; the diff check stays, hardened, for a
-  clearer refusal. Callers need no change.
+  clearer refusal. The override also outranks the default branch's own attributes: its
+  `merge=union` no longer merges a conflict either, and a file it marks `-merge` or `binary`
+  that both sides change is refused before the merge, as a plain merge would refuse it, even
+  where the changes don't overlap. Callers need no change.
 
 ## 0.7.3
 

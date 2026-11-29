@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **QA's E2E evidence is the run for the commit under review** (#9). QA starts right after
+  the builder's push, when that commit's `e2e-workflow` run has usually only just started.
+  QA used to take the branch's newest run with `--limit 1`, so it could get a run still in
+  progress (no artifacts) or one for an older commit. A failed download was hidden by
+  `|| true`, and nothing told QA which commit its evidence came from.
+  - A new step, "E2E evidence for the reviewed commit", looks the run up by the PR's head
+    commit (`gh run list --commit`). It waits for that run to finish for up to
+    `e2e-wait-minutes` (a new input, default 10, polling every 30 s), then downloads its
+    artifacts.
+  - The step writes `e2e/RUN.md`, naming the run, the commit and its conclusion, or saying
+    why there is no evidence: no run for the commit, still running at the deadline, or the
+    download failed. QA's prompt tells it to read `RUN.md` first and not to pass a
+    criterion on evidence that file says is missing.
+  - `tests/qa-e2e.sh` covers each case, including a run that isn't listed yet, then is in
+    progress, then completes.
+  - Callers need no change. The wait counts towards the QA job's `timeout-minutes`
+    (default 30): raise it if your E2E runs take longer than about 10 minutes.
+
 ## 0.7.4
 
 - **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict** (#31). Its check

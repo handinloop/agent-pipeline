@@ -8,6 +8,21 @@
   and rolling out in phases step 9. Callers need no change; a caller's docs that cite
   `docs/setup.md` by step number lower those numbers by one (9 → 8, 10 → 9).
 
+## 0.7.4
+
+- **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict** (#31). Its check
+  for a branch that adds a `merge` attribute read the branch's diff, and could be bypassed:
+  the branch's own `.gitattributes -diff` or `binary`, a NUL byte, a byte that isn't UTF-8, a
+  quoted pattern with no blank after it, or `working-tree-encoding` (which makes the
+  checked-out file differ from the blob) each let a `merge=union` through, and the conflict
+  merged silently. The merge now runs with `* merge=text` in the clone's
+  `.git/info/attributes`, which outranks every `.gitattributes` in the tree, so git reports
+  every conflict whatever the branch's attributes say; the diff check stays, hardened, for a
+  clearer refusal. The override also outranks the default branch's own attributes: its
+  `merge=union` no longer merges a conflict either, and a file it marks `-merge` or `binary`
+  that both sides change is refused before the merge, as a plain merge would refuse it, even
+  where the changes don't overlap. Callers need no change.
+
 ## 0.7.3
 
 - **A router App token that can't be minted is said on the issue or PR** (#9). An empty

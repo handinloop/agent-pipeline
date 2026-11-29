@@ -198,7 +198,7 @@ No inputs or secrets.
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
 | `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. |
 | `e2e-workflow` | string | no |  | File name of a workflow whose run for the reviewed commit gives QA its evidence (artifacts), e.g. e2e.yml. Empty for none. |
-| `e2e-wait-minutes` | number | no | `10` | How long QA waits for that run to finish before reviewing without it. Counts towards timeout-minutes. |
+| `e2e-wait-minutes` | number | no | `10` | How long QA waits for that run to finish before reviewing without it. It comes out of timeout-minutes, and is capped to leave the agent 20 of them. |
 | `max-rounds` | number | no | `3` | QA rounds since the last Agent-Fix-Reset before the PR goes to a person instead of back to the builder. |
 
 | Secret | Required | Description |
@@ -218,7 +218,7 @@ No inputs or secrets.
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
 | `spec-dir` | string | no | `docs/specs` | Folder that holds the specs, without a trailing slash. |
 | `e2e-workflow` | string | no |  | File name of a workflow whose run for the reviewed commit gives QA its evidence (artifacts), e.g. e2e.yml. Empty for none. |
-| `e2e-wait-minutes` | number | no | `10` | How long QA waits for that run to finish before reviewing without it. Counts towards timeout-minutes. |
+| `e2e-wait-minutes` | number | no | `10` | How long QA waits for that run to finish before reviewing without it. It comes out of timeout-minutes, and is capped to leave the agent 20 of them. |
 | `max-rounds` | number | no | `3` | QA rounds since the last Agent-Fix-Reset before the PR goes to a person instead of back to the builder. |
 
 | Secret | Required | Description |

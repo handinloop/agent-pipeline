@@ -200,9 +200,39 @@ jobs:
             if git merge-base --is-ancestor "refs/remotes/origin/$DEFAULT" HEAD; then
               refuse "\`$BRANCH\` already has \`$DEFAULT\`: nothing to merge."
             fi
-            # A branch's own merge attribute (merge=union, merge=ours) would decide conflicts
-            # this is meant to refuse.
-            if git diff "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' | grep -qE '^\+.*[[:space:]]-?merge'; then
+            # The override below also outranks the default branch's own `-merge` and `binary`,
+            # which keep a text file from merging at all (a lockfile, say). So first, by the
+            # default branch's attributes (read from its tree, not the checked-out files), refuse
+            # when a file both sides change is one of those, as a plain merge would.
+            mb=$(git merge-base HEAD "refs/remotes/origin/$DEFAULT")
+            unmergeable=$(comm -z -12 \
+                <(git diff -z --no-renames --name-only "$mb" HEAD | sort -z) \
+                <(git diff -z --no-renames --name-only "$mb" "refs/remotes/origin/$DEFAULT" | sort -z) \
+              | git check-attr -z --stdin --source="refs/remotes/origin/$DEFAULT" merge \
+              | while IFS= read -r -d '' path && IFS= read -r -d '' _ && IFS= read -r -d '' value; do
+                  case "$value" in unset|binary) printf '%s\n' "$path" ;; esac
+                done | head -n 20 | jq -Rrs '
+                def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t;
+                split("\n") | map(select(. != "") | code) | join(", ")')
+            if [ -n "$unmergeable" ]; then
+              refuse "\`$DEFAULT\`'s \`.gitattributes\` marks ${unmergeable} unmergeable (\`-merge\` or \`binary\`), and both sides change it. This never merges such a file: merge it by hand and push."
+            fi
+            # A branch's own merge attribute (merge=union, built in) would decide conflicts this
+            # is meant to refuse. git reads attributes from the checked-out files, which a branch
+            # can make differ from what any diff shows (working-tree-encoding, say), so the guard
+            # is not a reading of the diff: $GIT_DIR/info/attributes outranks every .gitattributes
+            # in the tree, and `* merge=text` there leaves the merge git's own, which reports
+            # every conflict. It overrides the default branch's merge=union too, so such a file
+            # is refused on a conflict like any other; its -merge and binary are kept above.
+            mkdir -p "$(git rev-parse --git-path info)"
+            printf '* merge=text\n' > "$(git rev-parse --git-path info/attributes)"
+            # Then, for a clearer refusal than the conflict, say so when the branch's own diff of
+            # a .gitattributes visibly adds one. --text and grep -a: the branch's attributes
+            # (`-diff`, `binary`) or a NUL would otherwise hide the lines; LC_ALL=C: a byte that
+            # isn't UTF-8 would stop `.*`; ["[:space:]]: a quoted pattern needs no blank after it.
+            if git diff --text --no-ext-diff --no-textconv --no-renames --no-color \
+                 "refs/remotes/origin/$DEFAULT...HEAD" -- .gitattributes '*/.gitattributes' \
+                 | LC_ALL=C grep -aqE '^\+.*["[:space:]][!-]?merge([[:space:]=]|$)'; then
               refuse "\`$BRANCH\` changes a \`merge\` attribute in \`.gitattributes\`, which could resolve conflicts silently. Merge it by hand and push."
             fi
             if ! g merge --no-ff --no-commit "refs/remotes/origin/$DEFAULT" > "$W/err" 2>&1; then

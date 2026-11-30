@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Public** (#9). The README's status no longer says private preview: the pipeline has
+  run end to end on a real, private repository. `docs/setup.md` loses its step 8 (letting
+  a repository use the workflows while this one was private), so the dry run is now step 8
+  and rolling out in phases step 9. Callers need no change; a caller's docs that cite
+  `docs/setup.md` by step number lower those numbers by one (9 → 8, 10 → 9).
+
 ## 0.7.5
 
 - **QA's E2E evidence is the run for the commit under review** (#9).

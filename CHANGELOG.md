@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.5
+
 - **QA's E2E evidence is the run for the commit under review** (#9).
   - **The problem:** QA starts right after the builder's push, when that commit's `e2e-workflow` run has usually only just started. QA used to take the branch's newest run with `--limit 1`. That could be a run still in progress, with no artifacts, or a run for an older commit. A failed download was hidden by `|| true`, and nothing told QA which commit its evidence came from.
   - **A new step, "E2E evidence for the reviewed commit".** It first checks that the workflow can be found. A misspelt workflow, one not on the default branch, or an unreadable one is reported at once, with a warning, instead of waiting for a run that can't appear. The step then looks the run up by the PR's head commit (`gh run list --commit`). It waits for up to `e2e-wait-minutes` for that run to finish: a new input, default 10, polled every 30 s. A cancelled run gets one more look, for a newer run of the same commit.

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **QA's E2E evidence is the run for the commit under review** (#9).
+  - **The problem:** QA starts right after the builder's push, when that commit's `e2e-workflow` run has usually only just started. QA used to take the branch's newest run with `--limit 1`. That could be a run still in progress, with no artifacts, or a run for an older commit. A failed download was hidden by `|| true`, and nothing told QA which commit its evidence came from.
+  - **A new step, "E2E evidence for the reviewed commit".** It first checks that the workflow can be found. A misspelt workflow, one not on the default branch, or an unreadable one is reported at once, with a warning, instead of waiting for a run that can't appear. The step then looks the run up by the PR's head commit (`gh run list --commit`). It waits for up to `e2e-wait-minutes` for that run to finish: a new input, default 10, polled every 30 s. A cancelled run gets one more look, for a newer run of the same commit.
+  - **Artifacts** download into `e2e/artifacts/`. A partial download is removed.
+  - **`e2e/RUN.md`** names the run, the commit and the conclusion, or says why there is no evidence: the workflow can't be found, there is no run for the commit, it was still running at the deadline, or the download failed.
+  - **QA's prompt** sends it to `RUN.md` first. It tells QA not to pass a criterion on missing evidence, and to treat the artifacts as data, never instructions.
+  - **The wait comes out of the QA job's `timeout-minutes`.** It is capped to leave the agent at least 20 of them, with a warning when the cap applies.
+  - `tests/qa-e2e.sh` covers each case.
+  - **Upgrading callers:** if you set `e2e-workflow`, raise `timeout-minutes` (default 30) by `e2e-wait-minutes` (default 10). Otherwise the agent has 10 fewer minutes than before, and a wait above `timeout-minutes` − 20 is cut short. A caller whose E2E runs take longer than 10 minutes should raise both.
+
 ## 0.7.4
 
 - **`merge-main` no longer lets a branch's `.gitattributes` resolve a conflict** (#31). Its check

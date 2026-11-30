@@ -166,7 +166,11 @@ Run each of these on a test issue and check the result:
 1. **Scoping only**, for about two weeks: agents write specs, people build. Move on once
    most specs are approved without heavy edits.
 2. **Build** on risk:0 and risk:1 work, with the CI fixer.
-3. **QA**, with your E2E workflow's artifacts as evidence (`e2e-workflow` input).
+3. **QA**, with your E2E workflow's artifacts as evidence (`e2e-workflow` input). QA waits
+   up to `e2e-wait-minutes` (default 10) for that workflow's run for the reviewed commit.
+   The wait comes out of the QA job's `timeout-minutes` and is capped to leave the agent
+   20 of them, so raise `timeout-minutes` by `e2e-wait-minutes` (40 for the defaults).
+   QA reads `e2e/RUN.md` to know which run its evidence is from, or why there is none.
 4. Leave risk:2 work with people until the numbers say otherwise.
 
 ## Day to day

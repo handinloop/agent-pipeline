@@ -15,7 +15,7 @@ permissions:
 jobs:
   builder:
     if: github.event.label.name == 'agent:build' || github.event.label.name == 'agent:revise'
-    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.7.5
+    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.7.6
     with:
       builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
       builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}

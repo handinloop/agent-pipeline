@@ -15,7 +15,7 @@ permissions:
 jobs:
   gates:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.event.label.name, 'needs-human:')
-    uses: handinloop/agent-pipeline/.github/workflows/gate-handoff.yml@v0.7.5
+    uses: handinloop/agent-pipeline/.github/workflows/gate-handoff.yml@v0.7.6
     with:
       owner: ""                  # a GitHub user; empty to use the owner of `*` in .github/CODEOWNERS
       router-app-slug: ${{ vars.AGENT_ROUTER_SLUG }}   # needs-human:review counts only from QA or an admin/maintainer

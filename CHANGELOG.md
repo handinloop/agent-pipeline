@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.6
+
 - **Public** (#9). The README's status no longer says private preview: the pipeline has
   run end to end on a real, private repository. `docs/setup.md` loses its step 8 (letting
   a repository use the workflows while this one was private), so the dry run is now step 8

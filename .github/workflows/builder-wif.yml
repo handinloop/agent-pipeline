@@ -78,11 +78,11 @@ on:
         default: "Bash(make:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(go:*),Bash(python3:*)"
     secrets:
       BUILDER_APP_PRIVATE_KEY:
-        description: 'Private key of the builder GitHub App.'
-        required: true
+        description: 'Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs.'
+        required: false
       ROUTER_APP_PRIVATE_KEY:
-        description: 'Private key of the router GitHub App.'
-        required: true
+        description: 'Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs.'
+        required: false
 
 permissions:
   contents: read
@@ -110,6 +110,8 @@ jobs:
       task: ${{ steps.r.outputs.task }}
       allow2: ${{ steps.r.outputs.allow2 }}
       head: ${{ steps.r.outputs.head }}
+      setup: ${{ steps.r.outputs.setup }}
+      tell: ${{ steps.r.outputs.tell }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,11 +127,30 @@ jobs:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           PR: ${{ github.event.pull_request.number }}
           SPEC_DIR: ${{ inputs.spec-dir }}
+          HAS_BUILDER_KEY: ${{ secrets.BUILDER_APP_PRIVATE_KEY != '' }}
+          HAS_ROUTER_KEY: ${{ secrets.ROUTER_APP_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
           # role_name, not permission: the legacy `permission` field reports maintain as write.
           role() { gh api "repos/$R/collaborators/$1/permission" --jq '.role_name // .permission' 2>/dev/null || echo none; }
+          # The App keys this stage mints with.
+          missing=""
+          [ "$HAS_BUILDER_KEY" = true ] || missing+=" builder-key"
+          [ "$HAS_ROUTER_KEY" = true ] || missing+=" router-key"
+          missing=${missing# }
+          if [ -n "$missing" ]; then
+            # Said on the issue (on the PR for a revise round), and only to someone who may
+            # approve: anyone else's agent:build is refused below as before.
+            tell=$PR
+            if [ "$EVENT" = issues ]; then
+              case "$(role "$SENDER")" in admin|maintain) tell=$ISSUE ;; *) tell="" ;; esac
+            fi
+            if [ -n "$tell" ]; then
+              { echo "go=false"; echo "setup=$missing"; echo "tell=$tell"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           # git fetch with this job's token, through the environment, never written to .git/config:
           # the checkout keeps no credentials, and a private repository refuses an anonymous fetch.
           fetch() {
@@ -221,6 +242,57 @@ jobs:
           name: agent-in-builder-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in/
           if-no-files-found: ignore
+
+  setup:                    # runs no agent code: says on the issue or pull request that an App key is missing
+    needs: route
+    if: needs.route.result == 'success' && needs.route.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Say what setup is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.route.outputs.setup }}
+          TELL: ${{ needs.route.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          # SETUP lists what the route found missing: builder-key and router-key for the App keys this stage mints with.
+          cred="" keys=() names=""
+          set -f
+          for w in $SETUP; do
+            case "$w" in
+              builder-key) [[ " ${keys[*]} " == *" BUILDER_APP_PRIVATE_KEY "* ]] || keys+=(BUILDER_APP_PRIVATE_KEY) ;;
+              router-key) [[ " ${keys[*]} " == *" ROUTER_APP_PRIVATE_KEY "* ]] || keys+=(ROUTER_APP_PRIVATE_KEY) ;;
+              *) echo "::error::unexpected setup output"; exit 1 ;;
+            esac
+          done
+          set +f
+          [ -n "$cred" ] || [ "${#keys[@]}" -gt 0 ] || { echo "::error::unexpected setup output"; exit 1; }
+          for k in "${keys[@]}"; do names+="${names:+ and }\`$k\`"; done
+          s=; them=it; [ "${#keys[@]}" -lt 2 ] || { s=s; them=them; }
+          [ "${#keys[@]}" = 0 ] || echo "::error::Set the Actions secret$s ${keys[*]}: this repository doesn't have $them."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            # Only github-actions[bot]'s own unedited note counts: anyone can post the marker.
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r \
+              'add // [] | last // {} | if .user.login == "github-actions[bot]" and .created_at == .updated_at then .body else "" end')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:**"
+              if [ "${#keys[@]}" -gt 0 ]; then
+                msg+=" the stage needs the GitHub App private key$s in the Actions secret$s $names, and this repository doesn't have $them."
+                msg+=" An Actions secret can't be read back from another repository: for a new copy, generate a private key in the App's settings (Private keys); the old key keeps working (docs/setup.md, steps 1–4)."
+              fi
+              msg+=" Set what's missing (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   build:
     needs: route

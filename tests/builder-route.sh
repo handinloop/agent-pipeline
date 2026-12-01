@@ -7,7 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib/harness.sh"
 wf=.github/workflows/builder.yml
 step="Record the approval"
-export EVENT=issues ISSUE=5 SENDER=admin1 SPEC_DIR=docs/specs HAS_OAUTH=true HAS_KEY=false GH_TOKEN=t BRANCH='' PR=''
+export EVENT=issues ISSUE=5 SENDER=admin1 SPEC_DIR=docs/specs HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=true HAS_ROUTER_KEY=true GH_TOKEN=t BRANCH='' PR=''
 repo() { # origin has agent/issue-5 with the spec; SHA is its head
   local o="$T/origin.git" w="$T/work"
   git init -q --bare "$o"

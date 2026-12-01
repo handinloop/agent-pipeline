@@ -37,8 +37,8 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `BUILDER_APP_PRIVATE_KEY` | no | Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 
 ## `builder.yml`
 
@@ -58,8 +58,8 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `BUILDER_APP_PRIVATE_KEY` | no | Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
 
@@ -84,8 +84,8 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `BUILDER_APP_PRIVATE_KEY` | no | Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 
 ## `ci-fixer.yml`
 
@@ -104,8 +104,8 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `BUILDER_APP_PRIVATE_KEY` | no | Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
 
@@ -203,7 +203,7 @@ No inputs or secrets.
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 
 ## `qa.yml`
 
@@ -223,7 +223,7 @@ No inputs or secrets.
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
 
@@ -261,8 +261,8 @@ No inputs or secrets.
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `BUILDER_APP_PRIVATE_KEY` | no | Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 
 ## `scoper.yml`
 
@@ -279,8 +279,8 @@ No inputs or secrets.
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `BUILDER_APP_PRIVATE_KEY` | yes | Private key of the builder GitHub App. |
-| `ROUTER_APP_PRIVATE_KEY` | yes | Private key of the router GitHub App. |
+| `BUILDER_APP_PRIVATE_KEY` | no | Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
+| `ROUTER_APP_PRIVATE_KEY` | no | Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | no | Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both. |
 | `ANTHROPIC_API_KEY` | no | Claude Platform API key. Set this or CLAUDE_CODE_OAUTH_TOKEN, not both. |
 

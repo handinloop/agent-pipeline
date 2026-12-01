@@ -75,12 +75,23 @@ def convert(name, src):
     # The route's "exactly one credential" check: the inputs are required instead.
     t = sub_once(t, r"^ +HAS_OAUTH: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN != '' \}\}\n", "", "HAS_OAUTH")
     t = sub_once(t, r"^ +HAS_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY != '' \}\}\n", "", "HAS_KEY")
-    t = sub_once(t, r'^( +)if (?:\[ "\$ok" = true \] && )?\[ "\$HAS_OAUTH" = "\$HAS_KEY" \]; then\n(?:.*\n)*?\1fi\n', "", "the credential check")
-    # The setup job that says a credential is missing, and the outputs that start it.
-    if name != "jira-scoper.yml":
-        t = sub_once(t, r"^  setup: .*\n(?:(?!  [a-z][a-z-]*:).*\n)*", "", "the setup job")
-        t = sub_once(t, r"^      setup: \$\{\{ steps\.\w+\.outputs\.setup \}\}\n"
-                        r"      tell: \$\{\{ steps\.\w+\.outputs\.tell \}\}\n", "", "the setup outputs")
+    if name == "jira-scoper.yml":
+        t = sub_once(t, r'^( +)if \[ "\$HAS_OAUTH" = "\$HAS_KEY" \]; then\n(?:.*\n)*?\1fi\n', "", "the credential check")
+    else:
+        # The route still checks the App keys (agent-pipeline#37): only the credential's line goes,
+        # and the setup job stays, to say a missing App key, without its credential sentences.
+        t = sub_once(t, r'^ +\[ "\$HAS_OAUTH" != "\$HAS_KEY" \] \|\| missing=.*\n', "", "the credential check")
+        t = sub_once(t, r'^ +\[ -z "\$cred" \] \|\| echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN.*\n', "",
+                     "the setup job's credential error")
+        t = sub_once(t, r'^ +\[ -z "\$cred" \] \|\| msg\+=" the agent needs exactly one of the Actions secrets.*\n', "",
+                     "the setup note's credential sentence")
+        t = sub_once(t, r'^ +\[ -z "\$cred" \] \|\| msg\+=" And"\n', "", "the setup note's joining word")
+        t = sub_once(t, r"^ +neither\|both\) cred=\$w ;;\n", "", "the setup step's credential words")
+        t = sub_once(t, r"(?m)^( +)# SETUP lists what the route found missing: the Claude credential \(neither\|both\), and\n +# builder-key and router-key",
+                     r"\1# SETUP lists what the route found missing: builder-key and router-key", "the setup step's comment")
+        t = sub_once(t, r"# The Claude credential \(exactly one\) and t", "# T", "the route's comment")
+        t = sub_once(t, r"that the Claude credential or an App key is missing", "that an App key is missing",
+                     "the setup job's comment")
     # The action's credential.
     t = sub_once(t, r"^          claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}\n"
                     r"          anthropic_api_key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}\n", FED_WITH,

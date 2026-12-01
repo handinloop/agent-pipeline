@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A missing App key is said on the issue or PR** (#37).
+  - **What went wrong:** the scoper, builder and CI fixer declared `BUILDER_APP_PRIVATE_KEY` and `ROUTER_APP_PRIVATE_KEY` as `required: true`, and QA declared `ROUTER_APP_PRIVATE_KEY` that way. A caller without them failed while GitHub evaluated `secrets`, before any job ran. The run had no log and the issue got no note: the only trace was the run's annotation. That happens to a repository whose keys are in another repository, or in an organization secret not shared with it.
+  - **The fix:** the keys are now `required: false`. Each route checks for the keys its stage mints with, beside the Claude credential, and hands what's missing to the setup job. Its "Not started" note now names each missing key, and says how to get a new one: the App's settings, Private keys. An Actions secret can't be read back from another repository.
+  - **CI fixer:** it doesn't mint its router token without the key, and keeps its quiet rules (a stale run, a PR a person owns).
+  - **Keyless copies:** the `-wif.yml` copies keep the setup job for the App keys.
+  - **Tests:** `tests/setup-note.sh` covers each missing-key case and checks that no App key is declared required again. `tests/wif.sh` now expects the setup job in the copies.
+  - Callers need no change.
+
 ## 0.7.6
 
 - **Public** (#9). The README's status no longer says private preview: the pipeline has

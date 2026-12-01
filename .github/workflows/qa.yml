@@ -60,8 +60,8 @@ on:
         default: 3
     secrets:
       ROUTER_APP_PRIVATE_KEY:
-        description: 'Private key of the router GitHub App.'
-        required: true
+        description: 'Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs.'
+        required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         description: 'Claude subscription token from `claude setup-token`. Set this or ANTHROPIC_API_KEY, not both.'
         required: false
@@ -107,6 +107,7 @@ jobs:
           SENDER_TYPE: ${{ github.event.sender.type }}
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_ROUTER_KEY: ${{ secrets.ROUTER_APP_PRIVATE_KEY != '' }}
         run: |
           # The router App hands on after a build; a person may ask for QA only with the admin or maintain role.
           ok=true
@@ -114,8 +115,13 @@ jobs:
             role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)
             case "$role" in admin|maintain) ;; *) ok=false; echo "Ignored: $SENDER has role '$role'." ;; esac
           fi
-          if [ "$ok" = true ] && [ "$HAS_OAUTH" = "$HAS_KEY" ]; then
-            { echo "ok=false"; echo "setup=$(if [ "$HAS_OAUTH" = true ]; then echo both; else echo neither; fi)"; echo "tell=$PR"; } >> "$GITHUB_OUTPUT"
+          # The Claude credential (exactly one) and the router App's key, which publish mints with.
+          missing=""
+          [ "$HAS_OAUTH" != "$HAS_KEY" ] || missing=$(if [ "$HAS_OAUTH" = true ]; then echo both; else echo neither; fi)
+          [ "$HAS_ROUTER_KEY" = true ] || missing+=" router-key"
+          missing=${missing# }
+          if [ "$ok" = true ] && [ -n "$missing" ]; then
+            { echo "ok=false"; echo "setup=$missing"; echo "tell=$PR"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
@@ -356,7 +362,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
-  setup:                    # runs no agent code: says on the pull request that the credential is missing
+  setup:                    # runs no agent code: says on the pull request that the Claude credential or an App key is missing
     needs: review
     if: needs.review.result == 'success' && needs.review.outputs.setup != ''
     runs-on: ubuntu-latest
@@ -365,7 +371,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - name: Say the credential is missing
+      - name: Say what setup is missing
         env:
           GH_TOKEN: ${{ github.token }}
           SETUP: ${{ needs.review.outputs.setup }}
@@ -374,8 +380,24 @@ jobs:
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          case "$SETUP" in neither|both) ;; *) echo "::error::unexpected setup output"; exit 1 ;; esac
-          echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY: this repository has $SETUP."
+          # SETUP lists what the route found missing: the Claude credential (neither|both), and
+          # builder-key and router-key for the App keys this stage mints with.
+          cred="" keys=() names=""
+          set -f
+          for w in $SETUP; do
+            case "$w" in
+              neither|both) cred=$w ;;
+              builder-key) [[ " ${keys[*]} " == *" BUILDER_APP_PRIVATE_KEY "* ]] || keys+=(BUILDER_APP_PRIVATE_KEY) ;;
+              router-key) [[ " ${keys[*]} " == *" ROUTER_APP_PRIVATE_KEY "* ]] || keys+=(ROUTER_APP_PRIVATE_KEY) ;;
+              *) echo "::error::unexpected setup output"; exit 1 ;;
+            esac
+          done
+          set +f
+          [ -n "$cred" ] || [ "${#keys[@]}" -gt 0 ] || { echo "::error::unexpected setup output"; exit 1; }
+          for k in "${keys[@]}"; do names+="${names:+ and }\`$k\`"; done
+          s=; them=it; [ "${#keys[@]}" -lt 2 ] || { s=s; them=them; }
+          [ -z "$cred" ] || echo "::error::Set exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY: this repository has $cred."
+          [ "${#keys[@]}" = 0 ] || echo "::error::Set the Actions secret$s ${keys[*]}: this repository doesn't have $them."
           # One note per thread: not again while it is still the latest comment there.
           m='<!-- agent:setup-missing v1 -->'
           if [[ "$TELL" =~ ^[0-9]+$ ]]; then
@@ -383,8 +405,14 @@ jobs:
             last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r \
               'add // [] | last // {} | if .user.login == "github-actions[bot]" and .created_at == .updated_at then .body else "" end')
             if [[ "$last" != "$m"* ]]; then
-              msg="$m **Not started:** the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $SETUP."
-              msg+=" Set one (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
+              msg="$m **Not started:**"
+              [ -z "$cred" ] || msg+=" the agent needs exactly one of the Actions secrets \`CLAUDE_CODE_OAUTH_TOKEN\` or \`ANTHROPIC_API_KEY\`, and this repository has $cred."
+              if [ "${#keys[@]}" -gt 0 ]; then
+                [ -z "$cred" ] || msg+=" And"
+                msg+=" the stage needs the GitHub App private key$s in the Actions secret$s $names, and this repository doesn't have $them."
+                msg+=" An Actions secret can't be read back from another repository: for a new copy, generate a private key in the App's settings (Private keys); the old key keeps working (docs/setup.md, steps 1–4)."
+              fi
+              msg+=" Set what's missing (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
               printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
             fi
           fi

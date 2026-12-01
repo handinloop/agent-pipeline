@@ -85,6 +85,13 @@ def convert(name, src):
                      "the setup job's credential error")
         t = sub_once(t, r'^ +\[ -z "\$cred" \] \|\| msg\+=" the agent needs exactly one of the Actions secrets.*\n', "",
                      "the setup note's credential sentence")
+        t = sub_once(t, r'^ +\[ -z "\$cred" \] \|\| msg\+=" And"\n', "", "the setup note's joining word")
+        t = sub_once(t, r"^ +neither\|both\) cred=\$w ;;\n", "", "the setup step's credential words")
+        t = sub_once(t, r"(?m)^( +)# SETUP lists what the route found missing: the Claude credential \(neither\|both\), and\n +# builder-key and router-key",
+                     r"\1# SETUP lists what the route found missing: builder-key and router-key", "the setup step's comment")
+        t = sub_once(t, r"# The Claude credential \(exactly one\) and t", "# T", "the route's comment")
+        t = sub_once(t, r"that the Claude credential or an App key is missing", "that an App key is missing",
+                     "the setup job's comment")
     # The action's credential.
     t = sub_once(t, r"^          claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}\n"
                     r"          anthropic_api_key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}\n", FED_WITH,

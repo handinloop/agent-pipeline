@@ -19,7 +19,7 @@ refusal() { jq -r 'select(.args[0:2] == ["issue","comment"]) | .stdin' "$CALLS";
 
 # The setup job's step, the same in every stage.
 for wf in scoper builder qa ci-fixer; do
-  wf=".github/workflows/$wf.yml"; step="Say the credential is missing"
+  wf=".github/workflows/$wf.yml"; step="Say what setup is missing"
   new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[{"body":"a person"}]'
   SETUP=neither TELL=5 run_step "$wf" "$step"
   expect "$wf: neither secret: one note naming both secrets and the run, and red" \
@@ -69,6 +69,10 @@ new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"maintain"
 EVENT=issues HAS_OAUTH=true HAS_KEY=true run_step "$wf" "$step"
 expect "builder: maintainer's approval, both secrets: setup tells the issue" \
   '[ "$rc" = 0 ] && out go=false && out setup=both && out tell=5 && nothing_written'
+new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"admin"}'
+EVENT=issues HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
+expect "builder: admin's approval, the builder key missing: setup tells the issue" \
+  '[ "$rc" = 0 ] && out go=false && out setup=builder-key && out tell=5 && nothing_written'
 new_case; git -C "$T/work" init -q; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"write"}'
 EVENT=issues HAS_OAUTH=false HAS_KEY=false run_step "$wf" "$step"
 expect "builder: write role's agent:build: refused as before, no setup" \
@@ -112,6 +116,10 @@ expect "ci-fixer: neither secret: setup tells the PR" '[ "$rc" = 0 ] && out go=f
 new_case; fixer_repo; fx pr_view '{"labels":[]}'
 HAS_OAUTH=true HAS_KEY=true run_step "$wf" "$step"
 expect "ci-fixer: both secrets: setup tells the PR" '[ "$rc" = 0 ] && out setup=both && out tell=9'
+new_case; fixer_repo; fx pr_view '{"labels":[]}'
+HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
+expect "ci-fixer: the builder key missing: setup tells the PR" \
+  '[ "$rc" = 0 ] && out go=false && out setup=builder-key && out tell=9 && nothing_written'
 new_case; fixer_repo; fx pr_view '{"labels":[{"name":"needs-human:blocked"}]}'
 HAS_OAUTH=false HAS_KEY=false run_step "$wf" "$step"
 expect "ci-fixer: a PR a person owns: quiet, no setup" '[ "$rc" = 0 ] && out go=false && ! grep -q "^setup=" "$T/output"'
@@ -125,11 +133,11 @@ expect "ci-fixer: no PR: nothing to fix, no setup" '[ "$rc" = 0 ] && out go=fals
 # A missing App key (agent-pipeline#37): the keys are optional at the workflow boundary, so
 # a caller without them gets the note instead of a run that fails before any job, with no log.
 for wf in scoper builder qa ci-fixer; do
-  wf=".github/workflows/$wf.yml"; step="Say the credential is missing"
+  wf=".github/workflows/$wf.yml"; step="Say what setup is missing"
   new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
   SETUP=builder-key TELL=5 run_step "$wf" "$step"
   expect "$wf: the builder key missing: one note naming it, how to get a new one, and red" \
-    '[ "$rc" = 1 ] && [ "$(wc -l < "$CALLS")" = 1 ] && note 5 | grep -q "^<!-- agent:setup-missing v1 --> \*\*Not started:\*\* This stage needs the GitHub App private key in the Actions secret \`BUILDER_APP_PRIVATE_KEY\`, and this repository doesn.t have it\..*Private keys.*re-run all jobs of $RUN_URL" && ! note 5 | grep -q "ROUTER_APP_PRIVATE_KEY\|CLAUDE_CODE_OAUTH_TOKEN"'
+    '[ "$rc" = 1 ] && [ "$(wc -l < "$CALLS")" = 1 ] && note 5 | grep -q "^<!-- agent:setup-missing v1 --> \*\*Not started:\*\* the stage needs the GitHub App private key in the Actions secret \`BUILDER_APP_PRIVATE_KEY\`, and this repository doesn.t have it\..*Private keys.*re-run all jobs of $RUN_URL" && ! note 5 | grep -q "ROUTER_APP_PRIVATE_KEY\|CLAUDE_CODE_OAUTH_TOKEN"'
 
   new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
   SETUP='builder-key router-key' TELL=5 run_step "$wf" "$step"
@@ -141,8 +149,15 @@ for wf in scoper builder qa ci-fixer; do
   expect "$wf: the credential and a key missing: one note saying both" \
     '[ "$rc" = 1 ] && [ "$(wc -l < "$CALLS")" = 1 ] && note 5 | grep -q "has neither\..*\`ROUTER_APP_PRIVATE_KEY\`, and this repository doesn.t have it" && ! note 5 | grep -q BUILDER_APP_PRIVATE_KEY'
 
+  new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
+  SETUP='router-key router-key' TELL=5 run_step "$wf" "$step"
+  expect "$wf: a key named twice: named once, singular" \
+    '[ "$rc" = 1 ] && note 5 | grep -q "private key in the Actions secret \`ROUTER_APP_PRIVATE_KEY\`, and this repository doesn.t have it\."'
+
+  # A file named like a word in the work directory: a glob must not expand to it.
   for bad in 'router-key;' 'router-key rm' '*' ' '; do
-    new_case; SETUP="$bad" TELL=5 run_step "$wf" "$step"
+    new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'; touch "$T/work/router-key"
+    SETUP="$bad" TELL=5 run_step "$wf" "$step"
     expect "$wf: setup output '$bad': red, nothing written" '[ "$rc" = 1 ] && nothing_written'
   done
 done
@@ -155,6 +170,9 @@ expect "scoper: the builder key missing: setup tells the issue, writes nothing" 
 new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"write"}'
 HAS_OAUTH=false HAS_KEY=false HAS_BUILDER_KEY=false HAS_ROUTER_KEY=false run_step "$wf" "$step"
 expect "scoper: nothing set: setup lists all three" '[ "$rc" = 0 ] && out "setup=neither builder-key router-key"'
+new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"write"}'
+HAS_OAUTH=true HAS_KEY=false HAS_ROUTER_KEY=false run_step "$wf" "$step"
+expect "scoper: the router key missing: setup tells the issue" '[ "$rc" = 0 ] && out go=false && out setup=router-key && out tell=5'
 new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"read"}'
 HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
 expect "scoper: read role, a key missing: still ignored, no setup" '[ "$rc" = 0 ] && out go=false && ! grep -q "^setup=" "$T/output"'
@@ -165,6 +183,10 @@ new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"admin"}'
 EVENT=issues HAS_OAUTH=true HAS_KEY=false HAS_ROUTER_KEY=false run_step "$wf" "$step"
 expect "builder: admin's approval, the router key missing: setup tells the issue" \
   '[ "$rc" = 0 ] && out go=false && out setup=router-key && out tell=5 && nothing_written'
+new_case; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"admin"}'
+EVENT=issues HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
+expect "builder: admin's approval, the builder key missing: setup tells the issue" \
+  '[ "$rc" = 0 ] && out go=false && out setup=builder-key && out tell=5 && nothing_written'
 new_case; git -C "$T/work" init -q; fx "repos/o/r/collaborators/alice/permission" '{"role_name":"write"}'
 EVENT=issues HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
 expect "builder: write role's agent:build, a key missing: refused as before, no setup" \
@@ -185,6 +207,10 @@ new_case; fixer_repo; fx pr_view '{"labels":[]}'
 HAS_OAUTH=true HAS_KEY=false HAS_ROUTER_KEY=false run_step "$wf" "$step"
 expect "ci-fixer: the router key missing (no token minted): setup tells the PR" \
   '[ "$rc" = 0 ] && out go=false && out setup=router-key && out tell=9 && nothing_written'
+new_case; fixer_repo; fx pr_view '{"labels":[]}'
+HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
+expect "ci-fixer: the builder key missing: setup tells the PR" \
+  '[ "$rc" = 0 ] && out go=false && out setup=builder-key && out tell=9 && nothing_written'
 new_case; fixer_repo; fx pr_view '{"labels":[{"name":"needs-human:blocked"}]}'
 HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=false run_step "$wf" "$step"
 expect "ci-fixer: a PR a person owns, a key missing: quiet, no setup" '[ "$rc" = 0 ] && out go=false && ! grep -q "^setup=" "$T/output"'
@@ -209,6 +235,8 @@ for name, keys in uses.items():
             bad.append(f"{name}: {k} is required again: a caller without it fails before any job, with no note")
     text = open(f"{root}/.github/workflows/{name}.yml").read()
     for k in keys:
+        if f'[ "$HAS_{k}_KEY" = true ] || missing+=" {k.lower()}-key"' not in text:
+            bad.append(f"{name}: the route never adds {k.lower()}-key to what's missing")
         if f"HAS_{k}_KEY: ${{{{ secrets.{k}_APP_PRIVATE_KEY != '' }}}}" not in text:
             bad.append(f"{name}: no route check for {k}_APP_PRIVATE_KEY")
 steps = yaml.safe_load(open(f"{root}/.github/workflows/ci-fixer.yml"))["jobs"]["route"]["steps"]

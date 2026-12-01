@@ -109,7 +109,7 @@ jobs:
             admin|maintain|write) ;;
             *) echo "go=false" >> "$GITHUB_OUTPUT"; echo "Ignored: $SENDER has role '$role'."; exit 0 ;;
           esac
-          # The Claude credential (exactly one) and the App keys this stage mints with: what's
+          # The App keys this stage mints with: what's
           # missing goes to the setup job, which says so on the issue.
           missing=""
           [ "$HAS_BUILDER_KEY" = true ] || missing+=" builder-key"
@@ -133,7 +133,7 @@ jobs:
           name: agent-in-scoper-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in/
 
-  setup:                    # runs no agent code: says on the issue that the Claude credential or an App key is missing
+  setup:                    # runs no agent code: says on the issue that an App key is missing
     needs: route
     if: needs.route.result == 'success' && needs.route.outputs.setup != ''
     runs-on: ubuntu-latest
@@ -141,7 +141,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Say the credential is missing
+      - name: Say what setup is missing
         env:
           GH_TOKEN: ${{ github.token }}
           SETUP: ${{ needs.route.outputs.setup }}
@@ -150,22 +150,21 @@ jobs:
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          # SETUP lists what the route found missing: the Claude credential (neither|both), and
-          # builder-key and router-key for the App keys this stage mints with.
+          # SETUP lists what the route found missing: builder-key and router-key for the App keys this stage mints with.
           cred="" keys=() names=""
           set -f
           for w in $SETUP; do
             case "$w" in
-              neither|both) cred=$w ;;
-              builder-key) keys+=(BUILDER_APP_PRIVATE_KEY) ;;
-              router-key) keys+=(ROUTER_APP_PRIVATE_KEY) ;;
+              builder-key) [[ " ${keys[*]} " == *" BUILDER_APP_PRIVATE_KEY "* ]] || keys+=(BUILDER_APP_PRIVATE_KEY) ;;
+              router-key) [[ " ${keys[*]} " == *" ROUTER_APP_PRIVATE_KEY "* ]] || keys+=(ROUTER_APP_PRIVATE_KEY) ;;
               *) echo "::error::unexpected setup output"; exit 1 ;;
             esac
           done
           set +f
           [ -n "$cred" ] || [ "${#keys[@]}" -gt 0 ] || { echo "::error::unexpected setup output"; exit 1; }
           for k in "${keys[@]}"; do names+="${names:+ and }\`$k\`"; done
-          [ "${#keys[@]}" = 0 ] || echo "::error::Set the Actions secret(s) ${keys[*]}: this repository doesn't have them."
+          s=; them=it; [ "${#keys[@]}" -lt 2 ] || { s=s; them=them; }
+          [ "${#keys[@]}" = 0 ] || echo "::error::Set the Actions secret$s ${keys[*]}: this repository doesn't have $them."
           # One note per thread: not again while it is still the latest comment there.
           m='<!-- agent:setup-missing v1 -->'
           if [[ "$TELL" =~ ^[0-9]+$ ]]; then
@@ -175,9 +174,8 @@ jobs:
             if [[ "$last" != "$m"* ]]; then
               msg="$m **Not started:**"
               if [ "${#keys[@]}" -gt 0 ]; then
-                s=; [ "${#keys[@]}" = 1 ] || s=s
-                msg+=" This stage needs the GitHub App private key$s in the Actions secret$s $names, and this repository doesn't have $(if [ -n "$s" ]; then echo them; else echo it; fi)."
-                msg+=" An Actions secret can't be read back from another repository: for a new copy, generate a private key in the App's settings (Private keys); the old key keeps working."
+                msg+=" the stage needs the GitHub App private key$s in the Actions secret$s $names, and this repository doesn't have $them."
+                msg+=" An Actions secret can't be read back from another repository: for a new copy, generate a private key in the App's settings (Private keys); the old key keeps working (docs/setup.md, steps 1–4)."
               fi
               msg+=" Set what's missing (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
               printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null

@@ -25,7 +25,7 @@ The issue's labels are the state machine. Agents only ever move work *into* a
 `needs-human:*` state; a person moves it out.
 
 Every agent workflow runs as three jobs: **route → agent → publish**, and a fourth,
-**setup**, only to say the Claude credential is missing. The route, publish and setup
+**setup**, only to say the Claude credential or an App key is missing. The route, publish and setup
 jobs run no agent code: they check who asked, record approvals, post results and
 move labels. The agent job gets only what it needs to do its work. Three identities keep
 that separation enforceable:

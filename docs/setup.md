@@ -136,6 +136,7 @@ Run each of these on a test issue and check the result:
 | --- | --- |
 | Label an issue `agent:scoping` | a spec file and draft PR on `agent/issue-<n>`; the issue moves to `needs-human:spec-approval` or `needs-human:clarify` |
 | Label an issue `agent:scoping` before the Claude credential is set (or with both secrets set) | a red run and one "Not started" comment on the issue naming the secrets; re-run all its jobs once one is set |
+| Label an issue `agent:scoping` with `BUILDER_APP_PRIVATE_KEY` or `ROUTER_APP_PRIVATE_KEY` not available to the repository (an organization secret that doesn't include it, say) | a red run and one "Not started" comment on the issue naming the missing key, and how to get a new one (the App's settings, Private keys: an Actions secret can't be read back); re-run all its jobs once it's set. The builder, QA and the CI fixer say the same for the keys they use |
 | Run a stage with the router App's client ID or key wrong, or the App not installed | a red run and one "Not done" comment on the issue or PR naming `router-app-client-id`, `ROUTER_APP_PRIVATE_KEY` and the installation; re-run all its jobs once fixed |
 | Add `agent:build` from an account with only write access | a green run, a "Build not started" comment, no build |
 | Add `agent:build` as an admin or maintainer | a "Spec approved" comment by `github-actions[bot]`, a build, then `agent:qa` on the PR |

@@ -71,11 +71,11 @@ on:
         default: 3
     secrets:
       BUILDER_APP_PRIVATE_KEY:
-        description: 'Private key of the builder GitHub App.'
-        required: true
+        description: 'Private key of the builder GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs.'
+        required: false
       ROUTER_APP_PRIVATE_KEY:
-        description: 'Private key of the router GitHub App.'
-        required: true
+        description: 'Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs.'
+        required: false
 
 permissions:
   contents: read
@@ -112,13 +112,22 @@ jobs:
     outputs:
       go: ${{ steps.r.outputs.go }}
       pr: ${{ steps.r.outputs.pr }}
+      setup: ${{ steps.r.outputs.setup }}
+      tell: ${{ steps.r.outputs.tell }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Without the router App's key there is nothing to mint: the route says it's missing.
+      - name: Whether the router App's key is set
+        id: keys
+        env:
+          HAS_ROUTER_KEY: ${{ secrets.ROUTER_APP_PRIVATE_KEY != '' }}
+        run: echo "router=$HAS_ROUTER_KEY" >> "$GITHUB_OUTPUT"
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: router
+        if: steps.keys.outputs.router == 'true'
         with:
           client-id: ${{ inputs.router-app-client-id }}
           private-key: ${{ secrets.ROUTER_APP_PRIVATE_KEY }}
@@ -161,6 +170,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ROUTER_TOKEN: ${{ steps.router.outputs.token }}
           ROUTER_BOT: ${{ steps.router.outputs.app-slug }}[bot]
+          HAS_BUILDER_KEY: ${{ secrets.BUILDER_APP_PRIVATE_KEY != '' }}
+          HAS_ROUTER_KEY: ${{ secrets.ROUTER_APP_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
@@ -180,6 +191,16 @@ jobs:
           [ "$(git rev-parse refs/fix/head)" = "$TESTED" ] || stop "The branch moved on since the failed run: nothing to fix."
           labels=$(gh pr view "$PR" -R "$R" --json labels --jq '.labels[].name')
           if grep -qx 'needs-human:blocked' <<< "$labels"; then stop "A person already owns this pull request: staying quiet."; fi
+          # The Claude credential (exactly one) and the App keys this stage mints with.
+          missing=""
+          [ "$HAS_BUILDER_KEY" = true ] || missing+=" builder-key"
+          [ "$HAS_ROUTER_KEY" = true ] || missing+=" router-key"
+          missing=${missing# }
+          if [ -n "$missing" ]; then
+            # Checked only now: a stale run or a PR a person owns stays quiet without them too.
+            { echo "go=false"; echo "setup=$missing"; echo "tell=$PR"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # The budget (#7): attempts are `agent:ci-fix` labels the router App put on the issue
           # since the last Agent-Fix-Reset by an admin or maintainer. Commit subjects are the
           # agent's to write, and comments on the PR are within its token's reach; the builder
@@ -219,6 +240,59 @@ jobs:
         with:
           name: agent-in-ci-fixer-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in/
+
+  setup:                    # runs no agent code: says on the pull request that the Claude credential or an App key is missing
+    needs: route
+    if: needs.route.result == 'success' && needs.route.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Say the credential is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.route.outputs.setup }}
+          TELL: ${{ needs.route.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          # SETUP lists what the route found missing: the Claude credential (neither|both), and
+          # builder-key and router-key for the App keys this stage mints with.
+          cred="" keys=() names=""
+          set -f
+          for w in $SETUP; do
+            case "$w" in
+              neither|both) cred=$w ;;
+              builder-key) keys+=(BUILDER_APP_PRIVATE_KEY) ;;
+              router-key) keys+=(ROUTER_APP_PRIVATE_KEY) ;;
+              *) echo "::error::unexpected setup output"; exit 1 ;;
+            esac
+          done
+          set +f
+          [ -n "$cred" ] || [ "${#keys[@]}" -gt 0 ] || { echo "::error::unexpected setup output"; exit 1; }
+          for k in "${keys[@]}"; do names+="${names:+ and }\`$k\`"; done
+          [ "${#keys[@]}" = 0 ] || echo "::error::Set the Actions secret(s) ${keys[*]}: this repository doesn't have them."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            # Only github-actions[bot]'s own unedited note counts: anyone can post the marker.
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r \
+              'add // [] | last // {} | if .user.login == "github-actions[bot]" and .created_at == .updated_at then .body else "" end')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:**"
+              if [ "${#keys[@]}" -gt 0 ]; then
+                s=; [ "${#keys[@]}" = 1 ] || s=s
+                msg+=" This stage needs the GitHub App private key$s in the Actions secret$s $names, and this repository doesn't have $(if [ -n "$s" ]; then echo them; else echo it; fi)."
+                msg+=" An Actions secret can't be read back from another repository: for a new copy, generate a private key in the App's settings (Private keys); the old key keeps working."
+              fi
+              msg+=" Set what's missing (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   fix:
     needs: route

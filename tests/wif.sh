@@ -49,9 +49,12 @@ for src in ["scoper", "builder", "qa", "ci-fixer", "jira-scoper"]:
         for k in ("anthropic_api_key", "claude_code_oauth_token"):
             if k in w:
                 fail.append(f"{src}-wif.yml: the action still gets {k}")
-    # setup says a secret credential is missing; a copy has none to miss.
-    if set(jobs(copy)) != set(jobs(orig)) - {"setup"}:
-        fail.append(f"{src}-wif.yml: its jobs differ from {src}.yml's (less setup)")
+    # setup says a missing App key (agent-pipeline#37) as well as a missing secret credential, so a
+    # copy keeps it; the Jira scoper has none.
+    if set(jobs(copy)) != set(jobs(orig)):
+        fail.append(f"{src}-wif.yml: its jobs differ from {src}.yml's")
+    if src != "jira-scoper" and "App private key" not in (wf / f"{src}-wif.yml").read_text():
+        fail.append(f"{src}-wif.yml: its setup note doesn't say a missing App key")
 for f in fail:
     print("FAIL:", f)
 sys.exit(1 if fail else 0)

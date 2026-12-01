@@ -78,8 +78,8 @@ on:
         default: 3
     secrets:
       ROUTER_APP_PRIVATE_KEY:
-        description: 'Private key of the router GitHub App.'
-        required: true
+        description: 'Private key of the router GitHub App. Needed; not declared required, so that when it is missing the workflow says so on the issue or PR instead of failing before any job runs.'
+        required: false
 
 permissions:
   contents: read
@@ -108,6 +108,8 @@ jobs:
       BRANCH: ${{ github.event.pull_request.head.ref }}
     outputs:
       ok: ${{ steps.gate.outputs.ok }}
+      setup: ${{ steps.gate.outputs.setup }}
+      tell: ${{ steps.gate.outputs.tell }}
       sha: ${{ steps.pr.outputs.sha }}
     steps:
       - name: Who asked, and the Claude credential
@@ -116,12 +118,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SENDER: ${{ github.event.sender.login }}
           SENDER_TYPE: ${{ github.event.sender.type }}
+          HAS_ROUTER_KEY: ${{ secrets.ROUTER_APP_PRIVATE_KEY != '' }}
         run: |
           # The router App hands on after a build; a person may ask for QA only with the admin or maintain role.
           ok=true
           if [ "$SENDER_TYPE" = User ]; then
             role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)
             case "$role" in admin|maintain) ;; *) ok=false; echo "Ignored: $SENDER has role '$role'." ;; esac
+          fi
+          # The Claude credential (exactly one) and the router App's key, which publish mints with.
+          missing=""
+          [ "$HAS_ROUTER_KEY" = true ] || missing+=" router-key"
+          missing=${missing# }
+          if [ "$ok" = true ] && [ -n "$missing" ]; then
+            { echo "ok=false"; echo "setup=$missing"; echo "tell=$PR"; } >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
       # The default branch, never the PR: the builder must not be able to rewrite its reviewer's instructions.
@@ -362,6 +373,59 @@ jobs:
           path: .agent-out/
           include-hidden-files: true
           if-no-files-found: ignore
+
+  setup:                    # runs no agent code: says on the pull request that the Claude credential or an App key is missing
+    needs: review
+    if: needs.review.result == 'success' && needs.review.outputs.setup != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Say the credential is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ needs.review.outputs.setup }}
+          TELL: ${{ needs.review.outputs.tell }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          # SETUP lists what the route found missing: the Claude credential (neither|both), and
+          # builder-key and router-key for the App keys this stage mints with.
+          cred="" keys=() names=""
+          set -f
+          for w in $SETUP; do
+            case "$w" in
+              neither|both) cred=$w ;;
+              builder-key) keys+=(BUILDER_APP_PRIVATE_KEY) ;;
+              router-key) keys+=(ROUTER_APP_PRIVATE_KEY) ;;
+              *) echo "::error::unexpected setup output"; exit 1 ;;
+            esac
+          done
+          set +f
+          [ -n "$cred" ] || [ "${#keys[@]}" -gt 0 ] || { echo "::error::unexpected setup output"; exit 1; }
+          for k in "${keys[@]}"; do names+="${names:+ and }\`$k\`"; done
+          [ "${#keys[@]}" = 0 ] || echo "::error::Set the Actions secret(s) ${keys[*]}: this repository doesn't have them."
+          # One note per thread: not again while it is still the latest comment there.
+          m='<!-- agent:setup-missing v1 -->'
+          if [[ "$TELL" =~ ^[0-9]+$ ]]; then
+            # Only github-actions[bot]'s own unedited note counts: anyone can post the marker.
+            last=$(gh api --paginate "repos/$R/issues/$TELL/comments?per_page=100" | jq -s -r \
+              'add // [] | last // {} | if .user.login == "github-actions[bot]" and .created_at == .updated_at then .body else "" end')
+            if [[ "$last" != "$m"* ]]; then
+              msg="$m **Not started:**"
+              if [ "${#keys[@]}" -gt 0 ]; then
+                s=; [ "${#keys[@]}" = 1 ] || s=s
+                msg+=" This stage needs the GitHub App private key$s in the Actions secret$s $names, and this repository doesn't have $(if [ -n "$s" ]; then echo them; else echo it; fi)."
+                msg+=" An Actions secret can't be read back from another repository: for a new copy, generate a private key in the App's settings (Private keys); the old key keeps working."
+              fi
+              msg+=" Set what's missing (an organization secret must include this repository), then re-run all jobs of $RUN_URL: re-running only the failed one reuses this run's check."
+              printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
+            fi
+          fi
+          exit 1
 
   publish:                  # runs no agent code: posts the verdict, sets the status, routes
     needs: review

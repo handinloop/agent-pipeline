@@ -8,7 +8,7 @@ set -euo pipefail
 wf=.github/workflows/ci-fixer.yml
 step="Route the failure"
 export BRANCH=agent/issue-5 PR=9 DEFAULT=main MAX_ATTEMPTS=3 RUN_ID=77 RUN_URL=https://github.example/o/r/actions/runs/77 \
-  GH_TOKEN=t ROUTER_TOKEN=rt ROUTER_BOT='router[bot]' HAS_OAUTH=true HAS_KEY=false
+  GH_TOKEN=t ROUTER_TOKEN=rt ROUTER_BOT='router[bot]' HAS_OAUTH=true HAS_KEY=false HAS_BUILDER_KEY=true HAS_ROUTER_KEY=true
 repo() { # a checkout whose origin has the agent branch; TESTED is its head
   local o="$T/origin.git" w="$T/work"
   git init -q --bare "$o"

@@ -7,13 +7,14 @@
 # CONTRIBUTING.md "Releases"), checks its pins
 # with tests/release.sh, then creates the tag on that commit and the GitHub release, whose
 # notes are that CHANGELOG section. If the tag exists, it does nothing, so pushes
-# between releases are no-ops. It never moves or deletes a tag. Nothing here runs on tags.
+# between releases are no-ops. It never moves or deletes a tag. A tag or release made with
+# an App's token starts workflows that run on tags or releases; this repository has none.
 #
 # The `tag` job decides, with a read-only GITHUB_TOKEN. Only when there is a release to make
 # does the `publish` job run: in the `release` environment (the default branch only), it
 # mints the release App's token and creates the tag and the release with it. The tag ruleset
-# on `v*` restricts creations, and GITHUB_TOKEN can't be on its bypass list; the release App
-# is, so only this job, on main, can create a release tag (CONTRIBUTING.md "Releases").
+# on `v*` restricts creations, and GITHUB_TOKEN isn't on its bypass list (the settings don't
+# offer it); the release App is, so only this job, on main, can create a release tag (CONTRIBUTING.md "Releases").
 name: release
 on:
   push:
@@ -38,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0        # main's history: the commit that introduced the release heading
-      - name: Tag the newest release
+      - name: Decide the release
         id: check
         env:
           TOKEN: ${{ github.token }}   # given to the gh calls only
@@ -96,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The release App's key is a secret of this environment, which only the default branch
-    # may use. The App is on the tag ruleset's bypass list; GITHUB_TOKEN isn't, and can't be.
+    # may use. The App is on the tag ruleset's bypass list; GITHUB_TOKEN isn't.
     environment: release
     permissions: {}         # GITHUB_TOKEN isn't used; the App's token writes
     steps:
@@ -105,6 +106,7 @@ jobs:
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}   # this repository only
           permission-contents: write   # the tag and the release, nothing else
       - name: Create the tag and the release
         env:

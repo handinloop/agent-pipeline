@@ -106,6 +106,8 @@ bad = []
 for h in holders:
     wf = yaml.safe_load(open(f"{root}/.github/workflows/{h}"))
     bad += [f"{h}:{n}" for n, j in wf["jobs"].items() if "RELEASE_APP_PRIVATE_KEY" in str(j) and j.get("environment") != "release"]
+    if h == "release.yml":  # its one holder is the publish job
+        bad += [f"{h}:{n}" for n, j in wf["jobs"].items() if "RELEASE_APP_PRIVATE_KEY" in str(j) and n != "publish"]
 others = [p for p in glob.glob(f"{root}/.github/workflows/*.yml")
           if p.rsplit("/", 1)[1] not in holders and "RELEASE_APP_PRIVATE_KEY" in open(p).read()]
 print(" ".join(bad + others))

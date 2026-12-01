@@ -77,14 +77,16 @@ move only after reading the CHANGELOG.
 
 The tag and the release are created with the release App's token, by `release.yml`'s
 `publish` job, which runs in the `release` environment only when there is a release to
-make. `GITHUB_TOKEN` can't be put on a ruleset's bypass list, so this is what lets the
-`v*` tag ruleset restrict creations: put the release App on that ruleset's bypass list
-(**Always allow**), and nothing else. The bypass covers every rule in the ruleset, so the
-App could also move or delete a tag; `release.yml` never does, and the App's key reaches
-only runs on the default branch.
+make. `GITHUB_TOKEN` isn't on the tag ruleset's bypass list (the settings don't offer
+it), so this is what lets the `v*` tag ruleset restrict creations: put the release App on
+that ruleset's bypass list (**Always allow**), and nothing else. The bypass covers every
+rule in the ruleset and every token the App mints, so `release.yml`'s token and
+**release-prepare**'s could also create, move or delete a `v*` tag. Neither does, and the
+App's key reaches only runs on the default branch.
 
 **The release App**, once, for **release-prepare** and `release.yml`'s `publish` job: a
-pull request opened with `GITHUB_TOKEN` starts no workflow, so CI would never run on it. Create a GitHub App with
+pull request opened with `GITHUB_TOKEN` starts no workflow, so CI would never run on it.
+Create a GitHub App with
 **Contents** and **Pull requests** read and write (nothing else: the release edits
 `starter/`, not `.github/workflows/`), no webhook, installed on this repository only. In
 **Settings → Environments**, create an environment named `release` whose **Deployment

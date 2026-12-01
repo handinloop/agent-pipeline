@@ -96,13 +96,20 @@ expect "a branch that appeared meanwhile: red, untouched, no PR" \
 
 # The key's boundary is the `release` environment (default branch only), which only GitHub
 # enforces: the job holding the key must name it, and no other workflow may name the key.
+# release.yml's publish job is the one other holder: it creates the release tag, which the
+# tag ruleset lets only the release App do. The same rule binds it.
 envcheck=$(python3 - "$root" <<'PY'
 import glob, sys, yaml
 root = sys.argv[1]
-wf = yaml.safe_load(open(f"{root}/.github/workflows/release-prepare.yml"))
-bad = [n for n, j in wf["jobs"].items() if "RELEASE_APP_PRIVATE_KEY" in str(j) and j.get("environment") != "release"]
+holders = ("release-prepare.yml", "release.yml")
+bad = []
+for h in holders:
+    wf = yaml.safe_load(open(f"{root}/.github/workflows/{h}"))
+    bad += [f"{h}:{n}" for n, j in wf["jobs"].items() if "RELEASE_APP_PRIVATE_KEY" in str(j) and j.get("environment") != "release"]
+    if h == "release.yml":  # its one holder is the publish job
+        bad += [f"{h}:{n}" for n, j in wf["jobs"].items() if "RELEASE_APP_PRIVATE_KEY" in str(j) and n != "publish"]
 others = [p for p in glob.glob(f"{root}/.github/workflows/*.yml")
-          if not p.endswith("/release-prepare.yml") and "RELEASE_APP_PRIVATE_KEY" in open(p).read()]
+          if p.rsplit("/", 1)[1] not in holders and "RELEASE_APP_PRIVATE_KEY" in open(p).read()]
 print(" ".join(bad + others))
 PY
 )

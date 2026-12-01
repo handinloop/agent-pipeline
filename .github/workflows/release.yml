@@ -7,8 +7,13 @@
 # CONTRIBUTING.md "Releases"), checks its pins
 # with tests/release.sh, then creates the tag on that commit and the GitHub release, whose
 # notes are that CHANGELOG section. If the tag exists, it does nothing, so pushes
-# between releases are no-ops. It never moves or deletes a tag. A tag created with
-# GITHUB_TOKEN starts no other workflow; nothing here runs on tags.
+# between releases are no-ops. It never moves or deletes a tag. Nothing here runs on tags.
+#
+# The `tag` job decides, with a read-only GITHUB_TOKEN. Only when there is a release to make
+# does the `publish` job run: in the `release` environment (the default branch only), it
+# mints the release App's token and creates the tag and the release with it. The tag ruleset
+# on `v*` restricts creations, and GITHUB_TOKEN can't be on its bypass list; the release App
+# is, so only this job, on main, can create a release tag (CONTRIBUTING.md "Releases").
 name: release
 on:
   push:
@@ -23,13 +28,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write       # the tag and the release
+      contents: read        # the history and the tag check; the tag is the publish job's
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      target: ${{ steps.check.outputs.target }}
+      notes: ${{ steps.check.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0        # main's history: the commit that introduced the release heading
       - name: Tag the newest release
+        id: check
         env:
           TOKEN: ${{ github.token }}   # given to the gh calls only
           SHA: ${{ github.sha }}
@@ -74,6 +84,40 @@ jobs:
             on && /^## / { exit }
             on { print }' "$tree/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
           grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "::error::The '## $ver' section is empty."; exit 1; }
+          # Hand the release to the publish job. The notes' delimiter is random, so no line
+          # of the notes can end the output early.
+          d="NOTES_$(openssl rand -hex 16)"
+          ! grep -qxF "$d" "$RUNNER_TEMP/notes.md" || { echo "::error::The notes hold the output delimiter."; exit 1; }
+          { echo "tag=$tag"; echo "target=$target"; echo "notes<<$d"; cat "$RUNNER_TEMP/notes.md"; echo "$d"; } >> "$GITHUB_OUTPUT"
+          echo "$tag is ready to tag at ${target:0:12}." >> "$GITHUB_STEP_SUMMARY"
+  publish:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The release App's key is a secret of this environment, which only the default branch
+    # may use. The App is on the tag ruleset's bypass list; GITHUB_TOKEN isn't, and can't be.
+    environment: release
+    permissions: {}         # GITHUB_TOKEN isn't used; the App's token writes
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write   # the tag and the release, nothing else
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          TARGET: ${{ needs.tag.outputs.target }}
+          NOTES: ${{ needs.tag.outputs.notes }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release tag: '$TAG'."; exit 1; }
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Not a commit: '$TARGET'."; exit 1; }
+          [ -n "$NOTES" ] || { echo "::error::No release notes."; exit 1; }
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
           # One call creates the tag on that commit and the release.
-          GH_TOKEN=$TOKEN gh release create "$tag" -R "$R" --target "$target" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
-          echo "Tagged $tag at ${target:0:12} and created its release." >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$TARGET" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Tagged $TAG at ${TARGET:0:12} and created its release." >> "$GITHUB_STEP_SUMMARY"

@@ -74,8 +74,12 @@ tagstep() { # [sha] runs the step on a copy of $D (its .git included), for that 
   new_case; cp -R "$D"/. "$T/work/"
   SHA=${1:-$(git -C "$D" rev-parse HEAD)} TOKEN=t run_step "$wf" "Tag the newest release"
 }
-created() { jq -e 'select(.args[0:2] == ["release","create"])' "$CALLS" > /dev/null; }
-target_is() { jq -e --arg c "$1" 'select(.args[0:3] == ["release","create","v0.6.0"]) | .args | index("--target") as $i | .[$i+1] == $c' "$CALLS" > /dev/null; }
+# The tag job only decides: it hands the release to the publish job in its outputs, and never
+# creates a tag or a release itself (it has only a read-only token).
+created() { grep -q "^tag=" "$T/output" 2>/dev/null; }
+target_is() { grep -qx "tag=v0.6.0" "$T/output" && grep -qx "target=$1" "$T/output" && ! jq -e 'select(.args[0] == "release")' "$CALLS" > /dev/null; }
+# The notes output, read back as GitHub would: the lines between `notes<<D` and `D`.
+notes_out() { awk '/^notes<</{d=substr($0,8); on=1; next} on && $0==d {exit} on' "$T/output"; }
 released() { # a tree whose release PR merged as $R1
   tree "$entries"; release 0.6.0; git -C "$D" commit -qam "Release 0.6.0"; R1=$(git -C "$D" rev-parse HEAD)
 }
@@ -83,6 +87,7 @@ released() { # a tree whose release PR merged as $R1
 released; tagstep
 expect "tag: creates v0.6.0 on the release commit" '[ "$rc" = 0 ] && target_is "$R1"'
 expect "tag: the notes are the 0.6.0 section" '[ "$(sed "/./,\$!d" "$T/notes.md")" = "$(printf "%s\n" "$entries")" ]'
+expect "tag: the notes output is the notes, whole" '[ "$(notes_out)" = "$(cat "$T/notes.md")" ] && grep -q "^notes<<NOTES_[0-9a-f]\{32\}\$" "$T/output"'
 # A later push (its run replaced the release's, or the release's run failed) still tags the
 # release commit: not the later work, whose entry sits under Unreleased.
 released
@@ -148,6 +153,45 @@ expect "empty section: red, no tag" '[ "$rc" != 0 ] && ! created && grep -q "sec
 released; sed -i 's/$/\r/' "$D/CHANGELOG.md"; g commit -qam crlf
 tagstep
 expect "CRLF CHANGELOG: red, no tag" '[ "$rc" != 0 ] && ! created && grep -q "CR line endings" "$T/stdout"'
+
+# The publish job: the release App's token creates the tag and the release, from the tag
+# job's outputs, and refuses anything that isn't a release tag, a commit and some notes.
+C=0123456789abcdef0123456789abcdef01234567
+pub() { new_case; TAG=$1 TARGET=$2 NOTES=$3 GH_TOKEN=ghs_app run_step "$wf" "Create the tag and the release"; }
+pub v0.6.0 "$C" $'- **First change.**\n- second'
+expect "publish: one call creates the tag on the target, titled by it, with the notes" \
+  '[ "$rc" = 0 ] && [ "$(wc -l < "$CALLS")" = 1 ] && jq -e --arg c "$C" '"'"'.args | .[0:3] == ["release","create","v0.6.0"] and (index("--target") as $i | .[$i+1] == $c) and (index("-R") as $i | .[$i+1] == "o/r") and (index("--title") as $i | .[$i+1] == "v0.6.0")'"'"' "$CALLS" > /dev/null && [ "$(cat "$T/notes.md")" = "$(printf -- "- **First change.**\n- second")" ]'
+for bad in "v0.6 $C" "v0.6.0; $C" "0.6.0 $C" "v0.6.0 main" "v0.6.0 ${C:0:12}" "v0.6.0 $C-"; do
+  pub "${bad% *}" "${bad#* }" "notes"
+  expect "publish: refuses '$bad': red, nothing created" '[ "$rc" != 0 ] && [ ! -s "$CALLS" ]'
+done
+pub v0.6.0 "$C" ""
+expect "publish: refuses empty notes" '[ "$rc" != 0 ] && [ ! -s "$CALLS" ]'
+
+# The wiring: the tag job only reads; the publish job runs only with a release to make, in
+# the release environment, with the App's token (contents only) and no GITHUB_TOKEN.
+python3 - "$root/$wf" <<'PY' || fail=1
+import sys, yaml
+w = yaml.safe_load(open(sys.argv[1])); j = w["jobs"]; bad = []
+tag, pub = j["tag"], j.get("publish") or {}
+if tag.get("permissions") != {"contents": "read"}: bad.append(f"tag job permissions: {tag.get('permissions')}")
+if "environment" in tag: bad.append("the tag job is in an environment: every push to main would deploy to it")
+for k in ("tag", "target", "notes"):
+    if tag.get("outputs", {}).get(k) != "${{ steps.check.outputs.%s }}" % k: bad.append(f"tag job output {k}")
+if pub.get("needs") != "tag" or pub.get("if") != "needs.tag.outputs.tag != ''": bad.append(f"publish runs without a release: {pub.get('needs')!r} {pub.get('if')!r}")
+if pub.get("environment") != "release": bad.append(f"publish environment: {pub.get('environment')!r}")
+if pub.get("permissions") != {}: bad.append(f"publish GITHUB_TOKEN permissions: {pub.get('permissions')}")
+steps = pub.get("steps", [])
+app = [s for s in steps if s.get("id") == "app"]
+if not app or not app[0].get("uses", "").startswith("actions/create-github-app-token@") or app[0].get("with", {}).get("permission-contents") != "write" \
+   or app[0]["with"].get("client-id") != "${{ vars.RELEASE_APP_CLIENT_ID }}" or app[0]["with"].get("private-key") != "${{ secrets.RELEASE_APP_PRIVATE_KEY }}":
+    bad.append("publish: the release App's token, contents only")
+create = [s for s in steps if s.get("name") == "Create the tag and the release"]
+if not create or create[0].get("env", {}).get("GH_TOKEN") != "${{ steps.app.outputs.token }}": bad.append("publish: create uses the App's token")
+if "github.token" in yaml.safe_dump(pub): bad.append("publish uses GITHUB_TOKEN")
+for b in bad: print("FAIL:", b)
+sys.exit(1 if bad else 0)
+PY
 
 [ "$fail" = 0 ] && echo "release flow: all cases pass"
 exit "$fail"

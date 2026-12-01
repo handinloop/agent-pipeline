@@ -75,11 +75,16 @@ moves the tag nor creates a release with the CHANGELOG section as its notes.
 There is no moving major tag (`v0`): callers pin a release tag or its commit SHA, and
 move only after reading the CHANGELOG.
 
-If a tag ruleset protects `v*`, let the workflow's identity (GitHub Actions) create tags,
-and keep moving and deleting them blocked.
+The tag and the release are created with the release App's token, by `release.yml`'s
+`publish` job, which runs in the `release` environment only when there is a release to
+make. `GITHUB_TOKEN` can't be put on a ruleset's bypass list, so this is what lets the
+`v*` tag ruleset restrict creations: put the release App on that ruleset's bypass list
+(**Always allow**), and nothing else. The bypass covers every rule in the ruleset, so the
+App could also move or delete a tag; `release.yml` never does, and the App's key reaches
+only runs on the default branch.
 
-**The release App**, once, for **release-prepare**: a pull request opened with
-`GITHUB_TOKEN` starts no workflow, so CI would never run on it. Create a GitHub App with
+**The release App**, once, for **release-prepare** and `release.yml`'s `publish` job: a
+pull request opened with `GITHUB_TOKEN` starts no workflow, so CI would never run on it. Create a GitHub App with
 **Contents** and **Pull requests** read and write (nothing else: the release edits
 `starter/`, not `.github/workflows/`), no webhook, installed on this repository only. In
 **Settings → Environments**, create an environment named `release` whose **Deployment
@@ -88,6 +93,7 @@ variable `RELEASE_APP_CLIENT_ID` and a private key in its secret `RELEASE_APP_PR
 Not repository-level: a dispatch runs the workflow file from the branch it was started
 on, so anyone with write access could push an edited copy that prints a repository
 secret; an environment secret reaches only runs on the default branch. Keep the App off
-the branch ruleset's bypass list: its pull request still needs a person's review. Anyone
+the branch ruleset's bypass list: its pull request still needs a person's review. Put it
+on the tag ruleset's bypass list only (above): it creates the release tag. Anyone
 with write access can start the workflow; what ships is still decided at that review and
 merge.

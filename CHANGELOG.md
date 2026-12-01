@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **This repository's release tag is created with the release App's token.** The `v*` tag ruleset restricts creations, and `GITHUB_TOKEN` can't be on its bypass list, so `release.yml` couldn't create `v0.7.7`. Its `tag` job now only decides, with a read-only token, and hands the tag, the commit and the notes to a new `publish` job. That job runs only when there is a release to make, in the `release` environment, and creates the tag and the release with the release App's token (contents only). The App goes on the tag ruleset's bypass list (CONTRIBUTING.md "Releases"). `tests/release-flow.sh` covers the hand-off, the publish step's refusals and the wiring.
+  - Callers aren't affected: this is the repository's own release.
+
 ## 0.7.7
 
 - **A missing App key is said on the issue or PR** (#37).

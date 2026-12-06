@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The runs-on input moves the agent job alone (docs/setup.md step 10): in every workflow
 # that takes it, exactly one job reads it, that job is the one that runs the agent, and it
-# holds no router or pusher key. Every other job stays on GitHub's hosted runners.
+# reads only the secrets step 10 says reach a pool: the Claude credential, and the builder
+# App's key in build and fix. It may ask whether the router key is set, never read it; no
+# workflow-level env reads a secret. Every other job stays on GitHub's hosted runners.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 python3 - "$root" <<'PY'
@@ -10,6 +12,21 @@ import yaml
 
 root = pathlib.Path(sys.argv[1])
 fail = []
+CLAUDE = {"claude_code_oauth_token", "anthropic_api_key"}
+BUILDER_KEY_JOBS = {"builder.yml": "build", "ci-fixer.yml": "fix"}
+
+def secret_reads(text, builder_job):
+    """The secret reads in text that a pool may not see. Contexts are case-insensitive."""
+    t = text.lower()
+    # Asking whether the router key is set doesn't read it.
+    t = re.sub(r"secrets\.router_app_private_key\s*!=\s*''", "", t)
+    allowed = CLAUDE | ({"builder_app_private_key"} if builder_job else set())
+    bad = []
+    for m in re.finditer(r"\bsecrets\b(\.([a-z0-9_]+))?", t):
+        name = m.group(2)
+        if name not in allowed:
+            bad.append(f"secrets.{name}" if name else f"secrets ({t[m.start():m.start() + 30]!r})")
+    return bad
 takers = 0
 for path in sorted((root / ".github/workflows").glob("*.yml")):
     doc = yaml.safe_load(path.read_text())
@@ -23,6 +40,8 @@ for path in sorted((root / ".github/workflows").glob("*.yml")):
             fail.append(f"{path.name}: jobs {readers} read inputs.runs-on, which it doesn't declare")
         continue
     takers += 1
+    for bad in secret_reads(yaml.safe_dump(doc.get("env") or {}), False):
+        fail.append(f"{path.name}: the workflow-level env reads {bad}, which reaches every job")
     desc = inputs["runs-on"].get("description", "")
     if "docs/setup.md step 10" not in desc:
         fail.append(f"{path.name}: the runs-on input's description doesn't point at docs/setup.md step 10")
@@ -33,9 +52,8 @@ for path in sorted((root / ".github/workflows").glob("*.yml")):
     for n, j in jobs.items():
         text = yaml.safe_dump(j)
         if n in readers:
-            # Holding a key is reading its value; `secrets.X != ''` only asks whether it is set.
-            for key in re.findall(r"secrets\.(ROUTER_APP_PRIVATE_KEY|AGENT_PUSHER_PRIVATE_KEY)\s*\}\}", text):
-                fail.append(f"{path.name}: job {n} runs on the caller's runner and holds {key}")
+            for bad in secret_reads(text, BUILDER_KEY_JOBS.get(path.name.replace("-wif", "")) == n):
+                fail.append(f"{path.name}: job {n} runs on the caller's runner and reads {bad}")
             if str(j.get("runs-on")) != "${{ fromJSON(inputs.runs-on) }}":
                 fail.append(f"{path.name}: job {n} runs-on is {j.get('runs-on')!r}, want the input as JSON")
         elif j.get("runs-on") != "ubuntu-latest":

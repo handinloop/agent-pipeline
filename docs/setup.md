@@ -170,12 +170,12 @@ Run each of these on a test issue and check the result:
 
 ## 10. Optional: run the agent jobs on a runner pool of your own
 
-Each stage's agent job (the scoper's and Jira scoper's `scope`, the builder's `build`, QA's
-`review` and the CI fixer's `fix`) runs on the runner its `runs-on` input names,
-`"ubuntu-latest"` by default. Route, publish and every other job run on GitHub's hosted
-runners whatever the input says. A caller can point the agent jobs at a cheaper
-**ephemeral** pool: a cloud-hosted runner in an account that holds nothing else, or a
-third-party ephemeral runner service.
+Each stage's agent job runs on the runner its `runs-on` input names, `"ubuntu-latest"` by
+default. The agent jobs are the scoper's and Jira scoper's `scope`, the builder's `build`,
+QA's `review` and the CI fixer's `fix`. Every other job runs on GitHub's hosted runners
+whatever the input says. A caller can point the agent jobs at a cheaper **ephemeral**
+pool: a cloud-hosted runner in an account that holds nothing else, or a third-party
+ephemeral runner service.
 
 ### What it saves, and what it doesn't
 
@@ -200,30 +200,65 @@ These are published rates as of December 2026. Check the providers' current pric
   self-hosted runners in private repositories, then postponed it. If it comes, an ARM
   small pool saves about $0.0006 a minute, and start-up takes most of that.
 
+### What reaches the pool
+
+Know what you hand the pool before you choose one. Whoever runs the pool, or holds its
+account, its logs or its images, could take these:
+
+- **The Claude credential**, in every stage.
+- **The builder App's private key**, in `build` and `fix`, which mint the builder's token
+  in the job. The key does not expire. It can write Contents and Pull requests on every
+  repository the App is installed on.
+  - Give a pool you don't fully control a builder App of its own, installed only on the
+    repositories that use the pool.
+  - Or count the key as shared with the pool's account.
+- **QA's gate.** QA has no separate route job: its `review` job decides who asked and
+  whether to run, then runs the agent. It hands publish the commit that gets the
+  `agent-qa` status. On the pool, that decision and that commit are only as trustworthy
+  as the pool.
+- **The builder's token** in `.git/config`, **the transcript** on disk and **the
+  repository's code.**
+
+The router and pusher Apps' keys never reach it: no agent job holds them
+(`tests/runs-on.sh`).
+
 ### What a pool must give you
 
 The threat model ([architecture.md](architecture.md), "Threats and controls") takes these
 for granted on hosted runners. A pool that lacks one weakens the rows that assume it.
 
-1. **A fresh machine or container per job, destroyed after it.** Use an ephemeral runner
-   that takes exactly one job, never a long-lived one. The builder App's token sits in
-   `.git/config`, the Claude credential in the environment, and the transcript on disk.
-   A runner that outlives its job hands all three to the next one.
+1. **One job per runner, destroyed after it.** Use an ephemeral runner that takes exactly
+   one job, never a long-lived one. Use no cache, volume or file system shared between
+   jobs, such as a CodeBuild local or S3 cache, or EFS. Anything that outlives a job hands
+   the previous section's contents to the next one.
 2. **Nothing worth taking.** Use an account, project or subscription of its own, which
    holds nothing but the pool. It should have no network path to anything you run in
-   production: no VPC into it and no peering. It should also have no role that another
-   account trusts.
-   - Anyone with write access can name the pool's label from a branch's workflow, so
-     assume any code can reach it.
+   production: no VPC into it and no peering. It should have no role that another account
+   trusts. It should not trust GitHub's OIDC tokens from these workflows: the `-wif`
+   agent jobs hold `id-token: write`. Keep credential files off the image, because the
+   agents can read files on the runner.
+3. **Only these workflows can use it.** Anyone who can run a workflow in the repository
+   can name the pool's label. In a public repository, that includes a fork's pull request
+   once its run is approved.
+   - Restrict the runner group, or the provider's webhook filters, to the caller
+     repositories. Where you can, also restrict it to agent-pipeline's workflows at your
+     pinned tag, such as
+     `handinloop/agent-pipeline/.github/workflows/builder.yml@<tag>`.
    - Never share runners with CI or deploys. An agent job must never land on a runner
      that holds deploy credentials, and a deploy must never land on a runner an agent
      has used.
-3. **No privileged containers or Docker socket**, unless your `setup-command` can't work
+   - In a public repository, require approval before outside contributors' workflows
+     run. GitHub advises against self-hosted runners on public repositories at all.
+4. **No privileged containers or Docker socket**, unless your `setup-command` can't work
    without them.
-4. **A limit above `timeout-minutes`.** The pool's own build or job timeout should exceed
+5. **A limit above `timeout-minutes`.** The pool's own build or job timeout should exceed
    the longest stage's `timeout-minutes`, and include start-up. Then GitHub's timeout ends
    the job, and the publish job reports it ("A run that lost its runner", below). The
-   longest is the builder's: 60 by default.
+   longest is the builder's: 60 by default. CodeBuild's default build timeout is also 60,
+   so raise it.
+6. **Egress to these hosts:** github.com and the Actions service hosts, claude.ai (the
+   Claude Code installer), api.anthropic.com, and your build's package registries. A pool
+   that limits outbound traffic can allow just these.
 
 ### The runner's own credentials
 
@@ -232,8 +267,10 @@ the provider's GitHub connection, which is how the runner registers. Code in the
 container can usually reach them. Who can run code there depends on the stage:
 
 - **The scoper and QA run no code of the branch's.** They check out the default branch,
-  run no `setup-command`, and their agent has no shell: its tools are reading and one
-  output file. So their agent can't reach the runner's credentials.
+  run no `setup-command`, and their agent has no shell or web access. Its tools are
+  reading, searching, and writing its output files. It can't call the runner's
+  credential endpoints. It may still read files on the runner, which is why guarantee 2
+  keeps credential files off the image.
 - **The builder and CI fixer run code.** This includes `setup-command`, the build tools on
   their allowlist, and the tests the agent writes. On a pool, treat anything the runner
   can reach as within the builder's reach ([architecture.md](architecture.md), "What is
@@ -243,8 +280,9 @@ container can usually reach them. Who can run code there depends on the stage:
   - If the connection's GitHub App installation can write workflows, administration or
     rulesets, a builder on that pool can do the same.
   - Before you move the builder there, read that installation's **permissions**, not only
-    its repository access. Limit it to the repositories that use the pool, and accept
-    what is left knowingly.
+    its repository access, and limit it to the repositories that use the pool.
+  - Move the builder only if the installation grants nothing the builder App lacks. If
+    it does, keep the builder and CI fixer on hosted runners.
 
 So move the stages over in two steps, behind two switches (below): **the scoper and QA
 first**, and the builder and CI fixer once those have run well and the connection's
@@ -273,10 +311,16 @@ afterwards. A stage killed for memory ends as a lost runner.
 
 - **Not every pool has Ubuntu.** CodeBuild has no Ubuntu image for ARM: its ARM images
   are Amazon Linux 2023, with `dnf`, root and no `sudo`.
-- **What the agent jobs' own steps need.** They call `git`, `gh`, `jq`, `python3` and
-  `tar`, and `claude-code-action` needs Node. Check the image has them.
-- **arm64.** Check that the version of `claude-code-action` this release pins runs on
-  arm64 before choosing an ARM pool.
+- **What the agent jobs' steps need:**
+  - `bash`, a current `git`, and `curl`, which installs Claude Code;
+  - `unzip`, which `setup-bun` uses for the Bun runtime `claude-code-action` runs on;
+  - `/usr/bin/python3`, called by that exact path;
+  - the usual coreutils;
+  - for QA, also `gh`, `jq` and `tar`.
+
+  JavaScript actions run on the runner's own Node.
+- **arm64.** Check that the `claude-code-action` this release pins, its Bun and the
+  Claude Code installer run on arm64 before choosing an ARM pool.
 - **`setup-command` runs as written.** If it uses `apt-get`, `sudo` or Docker, give it a
   path for the pool's image. For example, install the distribution's own database
   package and run it as its own user, rather than starting a container. Then the pool can
@@ -286,21 +330,29 @@ afterwards. A stage killed for memory ends as a lost runner.
 
 Keep the pool off until it is set up, and let a repository variable turn it on per stage.
 Write the pool's name into the caller, not into the variable. Then no value of the
-variable can send an agent job to another runner, such as CI's. For example, with
-CodeBuild-hosted runners (project `my-agent-runner`):
+variable can send an agent job to another runner, such as CI's. The input goes under the
+caller job's `with:`. For example, with CodeBuild-hosted runners (project
+`my-agent-runner`), in `agent-scoper.yml`:
 
 ```yaml
-# agent-scoper.yml and agent-qa.yml
-runs-on: ${{ vars.AGENT_RUNNER_POOL == 'true' && format('["codebuild-my-agent-runner-{0}-{1}"]', github.run_id, github.run_attempt) || '"ubuntu-latest"' }}
-
-# agent-builder.yml and agent-ci-fixer.yml
-runs-on: ${{ vars.AGENT_BUILDER_POOL == 'true' && format('["codebuild-my-agent-runner-{0}-{1}"]', github.run_id, github.run_attempt) || '"ubuntu-latest"' }}
+jobs:
+  scoper:
+    uses: handinloop/agent-pipeline/.github/workflows/scoper.yml@<tag>
+    with:
+      runs-on: ${{ vars.AGENT_RUNNER_POOL == 'true' && format('["codebuild-my-agent-runner-{0}-{1}"]', github.run_id, github.run_attempt) || '"ubuntu-latest"' }}
+      # ... the other inputs, as before
 ```
 
-The input is JSON. A label list is an array, and `"ubuntu-latest"` keeps its quotes.
+- `agent-qa.yml` and `agent-jira.yml` take the same line.
+- `agent-builder.yml` and `agent-ci-fixer.yml` take it with `vars.AGENT_BUILDER_POOL`.
+- The input is JSON. A label list is an array, and `"ubuntu-latest"` keeps its quotes.
 
 To go back, delete the variable. The next run of that stage uses hosted runners, and
 nothing else changes.
+
+A job whose runner never comes stays queued, for up to a day, and holds its branch's
+concurrency group meanwhile. If agent jobs sit waiting for a runner, check the pool's
+webhook and its concurrency quota, or delete the variable.
 
 ### Check it
 

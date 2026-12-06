@@ -254,7 +254,7 @@ python3 - "$root" <<'PY' || fail=1
 import sys, yaml
 root = sys.argv[1]
 bad = []
-for name, gate, go in [("scoper", "route", "go"), ("builder", "route", "go"), ("ci-fixer", "route", "go"), ("qa", "review", "ok")]:
+for name, gate, go in [("scoper", "route", "go"), ("builder", "route", "go"), ("ci-fixer", "route", "go"), ("qa", "route", "ok")]:
     jobs = yaml.safe_load(open(f"{root}/.github/workflows/{name}.yml"))["jobs"]
     want = f"needs.{gate}.result == 'success' && needs.{gate}.outputs.setup != ''"
     if jobs["setup"].get("if") != want:

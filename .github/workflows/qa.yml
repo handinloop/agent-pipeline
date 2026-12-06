@@ -73,31 +73,27 @@ permissions:
   contents: read
 
 jobs:
-  review:
+  # Runs no agent code, on GitHub's runner whatever runs-on says: who asked, and whether the
+  # Claude credential and the router App's key are there. Asking whether a secret is set
+  # sends its value to the runner, so the router key's check stays off the agent's runner.
+  route:
     if: >-
       github.event_name == 'pull_request' && github.event.label.name == 'agent:qa'
       && (github.event.sender.login == format('{0}[bot]', inputs.router-app-slug) || github.event.sender.type == 'User')
       && startsWith(github.event.pull_request.head.ref, 'agent/issue-')
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.base.ref == github.event.repository.default_branch
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
-    concurrency:
-      group: agent-qa-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-      issues: read
       pull-requests: read
-      actions: read         # E2E artifacts
     env:
       PR: ${{ github.event.pull_request.number }}
-      BRANCH: ${{ github.event.pull_request.head.ref }}
     outputs:
       ok: ${{ steps.gate.outputs.ok }}
       setup: ${{ steps.gate.outputs.setup }}
       tell: ${{ steps.gate.outputs.tell }}
-      sha: ${{ steps.pr.outputs.sha }}
     steps:
       - name: Who asked, and the Claude credential
         id: gate
@@ -125,15 +121,33 @@ jobs:
             exit 0
           fi
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: route
+    if: needs.route.outputs.ok == 'true'
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    concurrency:
+      group: agent-qa-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read         # E2E artifacts
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
+    steps:
       # The default branch, never the PR: the builder must not be able to rewrite its reviewer's instructions.
-      - if: steps.gate.outputs.ok == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           fetch-depth: 0
       - name: The PR as data, outside the working directory
-        if: steps.gate.outputs.ok == 'true'
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -173,7 +187,7 @@ jobs:
       # at least 20 minutes of timeout-minutes), never take the branch's newest run, and say in
       # RUN.md which run and commit the artifacts are from, or why there are none.
       - name: E2E evidence for the reviewed commit
-        if: steps.gate.outputs.ok == 'true' && inputs.e2e-workflow != ''
+        if: inputs.e2e-workflow != ''
         env:
           GH_TOKEN: ${{ github.token }}
           E2E: ${{ inputs.e2e-workflow }}
@@ -263,8 +277,7 @@ jobs:
             note "Run $run, for this commit, finished with conclusion \`$conclusion\`. Its artifacts are in \`artifacts/\`, one folder each."
           fi
           echo "E2E evidence: run=${run:-none} status=${status:-none} conclusion=${conclusion:-none} downloaded=$got"
-      - if: steps.gate.outputs.ok == 'true'
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+      - uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         id: claude
         env:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
@@ -297,7 +310,7 @@ jobs:
             --allowedTools "Read,Grep,Glob,Edit(./.agent-out/verdict.md)"
             --disallowedTools "Agent,Task,Monitor,Bash"
       - name: Keep a scrubbed transcript
-        if: always() && steps.gate.outputs.ok == 'true'
+        if: always()
         continue-on-error: true
         env:
           IN: ${{ steps.claude.outputs.execution_file }}
@@ -338,7 +351,7 @@ jobs:
                       break
           json.dump({"denials": denials, "last": last[:2000]}, open(sys.argv[3], "w"))
           PY
-      - if: always() && steps.gate.outputs.ok == 'true'
+      - if: always()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -346,7 +359,7 @@ jobs:
           path: ${{ runner.temp }}/transcript/
           retention-days: 7
           if-no-files-found: ignore
-      - if: always() && steps.gate.outputs.ok == 'true'
+      - if: always()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -354,7 +367,7 @@ jobs:
           path: ${{ runner.temp }}/diag/
           retention-days: 7
           if-no-files-found: ignore
-      - if: always() && steps.gate.outputs.ok == 'true'
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-out-qa-${{ github.run_id }}-${{ github.run_attempt }}
@@ -363,8 +376,8 @@ jobs:
           if-no-files-found: ignore
 
   setup:                    # runs no agent code: says on the pull request that the Claude credential or an App key is missing
-    needs: review
-    if: needs.review.result == 'success' && needs.review.outputs.setup != ''
+    needs: route
+    if: needs.route.result == 'success' && needs.route.outputs.setup != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -374,8 +387,8 @@ jobs:
       - name: Say what setup is missing
         env:
           GH_TOKEN: ${{ github.token }}
-          SETUP: ${{ needs.review.outputs.setup }}
-          TELL: ${{ needs.review.outputs.tell }}
+          SETUP: ${{ needs.route.outputs.setup }}
+          TELL: ${{ needs.route.outputs.tell }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -419,8 +432,8 @@ jobs:
           exit 1
 
   publish:                  # runs no agent code: posts the verdict, sets the status, routes
-    needs: review
-    if: always() && needs.review.result != 'skipped' && needs.review.outputs.ok != 'false'
+    needs: [route, review]
+    if: always() && needs.route.outputs.ok == 'true' && needs.review.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

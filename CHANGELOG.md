@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Running the agent jobs on a runner pool of your own is written up** (#41). `docs/setup.md` has a new step 10: what a pool saves and doesn't (it still bills the wait on the model), what it must give you (one job per ephemeral runner, an account holding nothing else, no privileged containers, a timeout above `timeout-minutes`), the runner's own credentials (on a cloud-hosted runner they are within the builder's reach, so the builder moves only after a person checks the runner's GitHub connection), sizing, the image, a per-stage switch and how to check it. `docs/architecture.md` gains a threat-model row and a "What is left over" entry. Each `runs-on` input's description points at step 10. `tests/runs-on.sh` holds the input to the agent job alone.
+  - Callers need no change.
+
 - **This repository's release tag is created with the release App's token.** The `v*` tag ruleset restricts creations, and `GITHUB_TOKEN` isn't on its bypass list (the settings don't offer it), so `release.yml` couldn't create `v0.7.7`. Its `tag` job now only decides, with a read-only token, and hands the tag, the commit and the notes to a new `publish` job. That job runs only when there is a release to make, in the `release` environment, and creates the tag and the release with the release App's token (contents only). The App goes on the tag ruleset's bypass list (CONTRIBUTING.md "Releases"). `tests/release-flow.sh` covers the hand-off, the publish step's refusals and the wiring.
   - Callers aren't affected: this is the repository's own release.
 

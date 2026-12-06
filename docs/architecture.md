@@ -85,6 +85,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | A workflow change lands that a person didn't read | `apply-patch` takes only the latest unedited `github-actions[bot]` workflow-changes comment made before the label, from an admin or maintainer; paths under `.github/workflows/` only, no binary, symlink, submodule, rename or copy; the fence is longer than any backtick run in the diff, and is read the way GitHub renders it; a diff holding a carriage return, control character, or bidi or zero-width character is refused; the label's last addition must be the sender's, and a newer diff posted after it refuses the run; the commit carries the patch's sha256 |
 | The branch runs code in the job that holds the pusher key | the apply-patch caller runs on `pull_request_target` (the default branch's copy); the branch is checked out as data with hooks off, linted with a blank actionlint config; the token is minted after every check and given to the push step only; no force push |
 | A run dies without reporting (lost runner, cancel) | publish jobs quote GitHub's annotation for a lost runner or timeout; the scheduled reminder catches a stage label left behind, and an agent PR with no pipeline label on it or its issue |
+| An agent job runs on a caller's own runner pool (`runs-on`) | the input moves the agent job only; route, publish and every job holding the router or pusher App's key stay on hosted runners. The pool's guarantees are the caller's: one job per ephemeral runner, an account holding nothing else, no privileged containers, and the builder kept off it until the runner's own GitHub connection is checked to grant no more than the builder App does (setup.md step 10) |
 | Someone edits a `github-actions[bot]` record (people with write access can edit others' comments) | records count only if never edited; QA rounds are counted from label events, which can't be edited |
 | A fork opens a PR from a branch named like an agent's | publish jobs ignore cross-repository PRs; the CI fixer takes the PR number from the run itself |
 | A fork names its branch `agent/issue-<n>` | every job holding secrets requires a same-repository event |
@@ -93,6 +94,12 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 
 ## What is left over
 
+- **A runner pool's own credentials are in the builder's reach.** On a cloud-hosted
+  runner (setup.md step 10), code in the job can usually reach the runner's role and its
+  GitHub connection's token. The builder and CI fixer run code, so on such a pool the
+  builder App's missing Workflows permission is no longer the whole control, unless that
+  connection's installation lacks it too. Nothing here can check that; setup.md step 10
+  asks a person to.
 - **The tool lists keep agents to their jobs; they are not a sandbox.** The builder and
   CI fixer get `Bash(git:*)` and your `build-tools` (`make`, `npm`, `npx`, `node`, `go` and
   `python3` by default), and any of them runs arbitrary code: `git -c alias.x='!sh -c …' x` does too.

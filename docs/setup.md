@@ -168,6 +168,152 @@ Run each of these on a test issue and check the result:
    QA reads `e2e/RUN.md` to know which run its evidence is from, or why there is none.
 4. Leave risk:2 work with people until the numbers say otherwise.
 
+## 10. Optional: run the agent jobs on a runner pool of your own
+
+Each stage's agent job (the scoper's and Jira scoper's `scope`, the builder's `build`, QA's
+`review` and the CI fixer's `fix`) runs on the runner its `runs-on` input names,
+`"ubuntu-latest"` by default. Route, publish and every other job run on GitHub's hosted
+runners whatever the input says. A caller can point the agent jobs at a cheaper
+**ephemeral** pool: a cloud-hosted runner in an account that holds nothing else, or a
+third-party ephemeral runner service.
+
+### What it saves, and what it doesn't
+
+The agent job holds its runner for the whole Claude session. Most of that time it is
+waiting on the model, and the runner is billed for all of it. A pool lowers the price per
+minute but still bills the wait. Running the agent off Actions removes the wait (#41).
+
+These are published rates as of December 2026. Check the providers' current price pages.
+
+| Runner | About $ a minute |
+| --- | --- |
+| GitHub-hosted Linux, 2-core | 0.006 |
+| AWS CodeBuild-hosted runner, ARM small (2 vCPU, 4 GiB) | 0.0034 |
+| AWS CodeBuild-hosted runner, ARM medium (4 vCPU, 8 GiB) | 0.007 |
+
+- **A pool also bills each job's start-up** (provisioning and runner registration), which
+  hosted minutes don't include. Count about a minute a job, which is 5% of a 20-minute
+  scoper run.
+- **A pool pays only if the agent job fits a size that costs less than hosted.** On
+  CodeBuild that is ARM small. Medium costs more.
+- **GitHub's charge for self-hosted runners.** GitHub announced $0.002 a minute for
+  self-hosted runners in private repositories, then postponed it. If it comes, an ARM
+  small pool saves about $0.0006 a minute, and start-up takes most of that.
+
+### What a pool must give you
+
+The threat model ([architecture.md](architecture.md), "Threats and controls") takes these
+for granted on hosted runners. A pool that lacks one weakens the rows that assume it.
+
+1. **A fresh machine or container per job, destroyed after it.** Use an ephemeral runner
+   that takes exactly one job, never a long-lived one. The builder App's token sits in
+   `.git/config`, the Claude credential in the environment, and the transcript on disk.
+   A runner that outlives its job hands all three to the next one.
+2. **Nothing worth taking.** Use an account, project or subscription of its own, which
+   holds nothing but the pool. It should have no network path to anything you run in
+   production: no VPC into it and no peering. It should also have no role that another
+   account trusts.
+   - Anyone with write access can name the pool's label from a branch's workflow, so
+     assume any code can reach it.
+   - Never share runners with CI or deploys. An agent job must never land on a runner
+     that holds deploy credentials, and a deploy must never land on a runner an agent
+     has used.
+3. **No privileged containers or Docker socket**, unless your `setup-command` can't work
+   without them.
+4. **A limit above `timeout-minutes`.** The pool's own build or job timeout should exceed
+   the longest stage's `timeout-minutes`, and include start-up. Then GitHub's timeout ends
+   the job, and the publish job reports it ("A run that lost its runner", below). The
+   longest is the builder's: 60 by default.
+
+### The runner's own credentials
+
+A cloud-hosted runner has credentials of its own: its service role, and often a token for
+the provider's GitHub connection, which is how the runner registers. Code in the
+container can usually reach them. Who can run code there depends on the stage:
+
+- **The scoper and QA run no code of the branch's.** They check out the default branch,
+  run no `setup-command`, and their agent has no shell: its tools are reading and one
+  output file. So their agent can't reach the runner's credentials.
+- **The builder and CI fixer run code.** This includes `setup-command`, the build tools on
+  their allowlist, and the tests the agent writes. On a pool, treat anything the runner
+  can reach as within the builder's reach ([architecture.md](architecture.md), "What is
+  left over").
+  - The builder App has no Workflows or Administration permission. That is the control
+    for "The builder changes CI or workflows".
+  - If the connection's GitHub App installation can write workflows, administration or
+    rulesets, a builder on that pool can do the same.
+  - Before you move the builder there, read that installation's **permissions**, not only
+    its repository access. Limit it to the repositories that use the pool, and accept
+    what is left knowingly.
+
+So move the stages over in two steps, behind two switches (below): **the scoper and QA
+first**, and the builder and CI fixer once those have run well and the connection's
+permissions are checked.
+
+### Sizing
+
+The agent itself is small: Claude Code used about 0.4 GB idle. The builder also runs your
+build and tests, so measure them in the pool's size before switching.
+
+One caller measured a Go suite with Postgres 16, cold caches, in a cgroup capped at 4 GiB
+and 2 CPUs. That is the size of CodeBuild's ARM small. It ran on x86, not on the pool.
+
+| Step | Time | Peak memory |
+| --- | --- | --- |
+| `go test -count=1 ./...`, cold | 118 s | 2.5 GB |
+| `go vet ./...`, cold | 66 s | 2.3 GB |
+| `go vet` and `go build`, warm | under 10 s each | 0.3–0.7 GB |
+| `go test -count=1 ./...`, warm | 36 s | 0.35 GB |
+
+The first cold build or test is the peak. Add the agent and about 0.3 GB for the runner,
+which gave about 3.2 GB of 4 GiB: about 20% to spare at that moment, and well under half
+afterwards. A stage killed for memory ends as a lost runner.
+
+### The image
+
+- **Not every pool has Ubuntu.** CodeBuild has no Ubuntu image for ARM: its ARM images
+  are Amazon Linux 2023, with `dnf`, root and no `sudo`.
+- **What the agent jobs' own steps need.** They call `git`, `gh`, `jq`, `python3` and
+  `tar`, and `claude-code-action` needs Node. Check the image has them.
+- **arm64.** Check that the version of `claude-code-action` this release pins runs on
+  arm64 before choosing an ARM pool.
+- **`setup-command` runs as written.** If it uses `apt-get`, `sudo` or Docker, give it a
+  path for the pool's image. For example, install the distribution's own database
+  package and run it as its own user, rather than starting a container. Then the pool can
+  stay unprivileged.
+
+### The switch
+
+Keep the pool off until it is set up, and let a repository variable turn it on per stage.
+Write the pool's name into the caller, not into the variable. Then no value of the
+variable can send an agent job to another runner, such as CI's. For example, with
+CodeBuild-hosted runners (project `my-agent-runner`):
+
+```yaml
+# agent-scoper.yml and agent-qa.yml
+runs-on: ${{ vars.AGENT_RUNNER_POOL == 'true' && format('["codebuild-my-agent-runner-{0}-{1}"]', github.run_id, github.run_attempt) || '"ubuntu-latest"' }}
+
+# agent-builder.yml and agent-ci-fixer.yml
+runs-on: ${{ vars.AGENT_BUILDER_POOL == 'true' && format('["codebuild-my-agent-runner-{0}-{1}"]', github.run_id, github.run_attempt) || '"ubuntu-latest"' }}
+```
+
+The input is JSON. A label list is an array, and `"ubuntu-latest"` keeps its quotes.
+
+To go back, delete the variable. The next run of that stage uses hosted runners, and
+nothing else changes.
+
+### Check it
+
+1. Turn on the scoper and QA switch. Label a throwaway issue `agent:scoping`. The
+   scoper's agent job should show the pool's runner and write its spec as before.
+2. Let a PR reach `agent:qa`. The `review` job should do the same.
+3. Once the connection's permissions are checked (above), turn on the builder's switch
+   and approve a throwaway spec. Check that the build job ran on the pool and that its
+   `setup-command` worked: your tests ran, and nothing was skipped for a missing service.
+   Check that its memory stayed under the size, in the provider's metrics.
+4. If a step fails for a missing tool, or the job is killed, delete that stage's
+   variable. The other stages can stay on the pool.
+
 ## Day to day
 
 - **Restart a stage:** answer the escalation. For a build, remove and re-add `agent:build`
@@ -206,8 +352,8 @@ Run each of these on a test issue and check the result:
   label on. Each reminder names the label that moves it on.
 - **A run that lost its runner or hit its time limit:** the stop comment says so, quoting
   GitHub's annotation; a lost runner keeps no log. Work pushed so far is on the branch:
-  restart the stage, or raise `timeout-minutes` (or use hosted runners for agent jobs if
-  your self-hosted pool is reclaimed often).
+  restart the stage, or raise `timeout-minutes`. If your runner pool (step 10) loses
+  runners often, delete its switch to go back to hosted runners.
 - **Give QA more rounds:** an admin or maintainer comments exactly `Agent-Fix-Reset` on the
   issue; QA counts its rounds from there, and the CI fixer its attempts. The CI fixer's
   attempts are the router App's `agent:ci-fix` labels on the issue, one per attempt (each

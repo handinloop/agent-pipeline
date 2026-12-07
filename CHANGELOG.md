@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **QA decides who asked in a route job of its own** (#41). QA's `review` job used to decide who asked and check the Claude credential and the router App's key, then run the agent. That check sent the router key's value to whichever runner took `review`, a caller's own pool included, though the job never used it.
+  - **The fix:** a new `route` job, on GitHub's runner whatever `runs-on` says, makes the same decision with the same step. `review` runs only when it says so. `setup` and `publish` read it as they read `review` before.
+  - **What's the same:** who may ask, the "Not started" note, and every verdict.
+  - **What's new:** each QA run starts one more short job.
+  - Callers need no change: `route` needs no permission `review` didn't already have.
+- **Running the agent jobs on a runner pool of your own is written up** (#41).
+  - **`docs/setup.md` step 10 (new):**
+    - what a pool saves, and that it still bills the wait on the model;
+    - what reaches it: the Claude credential, the builder App's key, the job's `GITHUB_TOKEN`, `id-token: write` in the `-wif` copies, and the outputs publish trusts. Never the router or pusher key;
+    - what it must give you: one job per ephemeral runner with nothing shared; an account holding nothing else, whose role reaches only its logs and a GitHub App connection; only these workflows on it, with a separate pool for the builder; no privileged containers; a timeout above `timeout-minutes`; and the egress it needs;
+    - the runner's own credentials: on a cloud-hosted runner they are within the builder's reach, so the builder moves only if the runner's GitHub connection grants nothing the builder App lacks;
+    - sizing, the image's tools, a per-stage switch, and how to check it.
+  - **`docs/architecture.md`:** a threat-model row, and two "What is left over" entries.
+  - **Inputs:** each `runs-on` input's description points at step 10.
+  - **Tests:** `tests/runs-on.sh` holds the input to the agent job alone, that job to the secrets it needs (a check that one is set counts), and the other jobs' outputs it reads to steps that hold no secret's value. `tests/setup-note.sh` now finds QA's gate in `route`.
+  - Callers need no change.
+
 - **This repository's release tag is created with the release App's token.** The `v*` tag ruleset restricts creations, and `GITHUB_TOKEN` isn't on its bypass list (the settings don't offer it), so `release.yml` couldn't create `v0.7.7`. Its `tag` job now only decides, with a read-only token, and hands the tag, the commit and the notes to a new `publish` job. That job runs only when there is a release to make, in the `release` environment, and creates the tag and the release with the release App's token (contents only). The App goes on the tag ruleset's bypass list (CONTRIBUTING.md "Releases"). `tests/release-flow.sh` covers the hand-off, the publish step's refusals and the wiring.
   - Callers aren't affected: this is the repository's own release.
 

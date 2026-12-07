@@ -27,7 +27,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
 | `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `150` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `60` | Time limit for the agent job. At most 60, the lifetime of the App token. |
@@ -48,7 +48,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
 | `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `150` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `60` | Time limit for the agent job. At most 60, the lifetime of the App token. |
@@ -74,7 +74,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-sonnet-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `40` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
@@ -94,7 +94,7 @@ Generated from `.github/workflows/*.yml` by `scripts/gen-reference.py`; don't ed
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-sonnet-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `40` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
@@ -147,7 +147,7 @@ No inputs or secrets.
 | `transition-blocked` | string | yes |  | Jira transition ID into Blocked. |
 | `scoping-status` | string | no | `Scoping (Agent)` | Jira status that means "scope this issue". |
 | `allowed-bots` | string | no |  | Bot logins (without [bot]) allowed to send the dispatch, e.g. a relay App's slug. Empty for none. |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `30` | Turn limit for one agent run. |
 | `max-spec-lines` | number | no | `400` | A spec estimating more changed lines than this goes back for splitting. |
@@ -169,7 +169,7 @@ No inputs or secrets.
 | `transition-blocked` | string | yes |  | Jira transition ID into Blocked. |
 | `scoping-status` | string | no | `Scoping (Agent)` | Jira status that means "scope this issue". |
 | `allowed-bots` | string | no |  | Bot logins (without [bot]) allowed to send the dispatch, e.g. a relay App's slug. Empty for none. |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `30` | Turn limit for one agent run. |
 | `max-spec-lines` | number | no | `400` | A spec estimating more changed lines than this goes back for splitting. |
@@ -192,7 +192,7 @@ No inputs or secrets.
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
 | `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `60` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
@@ -212,7 +212,7 @@ No inputs or secrets.
 | `builder-app-slug` | string | yes |  | The builder App's slug; its bot login is <slug>[bot]. |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
 | `router-app-slug` | string | yes |  | The router App's slug; bot-applied labels count only from <slug>[bot]. |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `60` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `30` | Time limit for the agent job. |
@@ -252,7 +252,7 @@ No inputs or secrets.
 | `anthropic-workspace-id` | string | no |  | Anthropic workspace ID. Optional when the federation rule targets a single workspace. |
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `40` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `20` | Time limit for the agent job. |
@@ -270,7 +270,7 @@ No inputs or secrets.
 | --- | --- | --- | --- | --- |
 | `builder-app-client-id` | string | yes |  | Client ID of the builder GitHub App (Contents and Pull requests write; no Issues, no Workflows). |
 | `router-app-client-id` | string | yes |  | Client ID of the router GitHub App (Issues and Pull requests write). |
-| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. |
+| `runs-on` | string | no | `"ubuntu-latest"` | JSON for the agent job's runs-on, e.g. '"ubuntu-latest"' or '["self-hosted","agent"]'. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own. |
 | `model` | string | no | `claude-opus-5-5` | Claude model for the agent. |
 | `max-turns` | number | no | `40` | Turn limit for one agent run. |
 | `timeout-minutes` | number | no | `20` | Time limit for the agent job. |

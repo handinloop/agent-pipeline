@@ -42,7 +42,7 @@ on:
         type: string
         required: true
       runs-on:
-        description: 'JSON for the agent job''s runs-on, e.g. ''"ubuntu-latest"'' or ''["self-hosted","agent"]''.'
+        description: 'JSON for the agent job''s runs-on, e.g. ''"ubuntu-latest"'' or ''["self-hosted","agent"]''. Only the agent job; read docs/setup.md step 10 before pointing it at a runner pool of your own.'
         type: string
         default: '"ubuntu-latest"'
       model:

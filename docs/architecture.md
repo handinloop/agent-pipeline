@@ -26,7 +26,7 @@
 | `agent:revise` (PR) | router App only | `agent:qa`, or `needs-human:blocked` |
 | `needs-human:review` (PR) | router App (from anyone else but an admin or maintainer, removed) | a person merges |
 | `apply-patch`, `merge-main` (PR) | a person (admin or maintain) | removed when the push lands or is refused; the person restarts the stage |
-| `resolve-conflict` (PR) | a person (admin or maintain) | removed by the builder's route whatever it decides; a merge round, then a "Merged" comment (it takes off a leftover `agent:qa` or `agent:revise`, adds nothing, and names where `needs-human:blocked` is on) or an escalation on the PR |
+| `resolve-conflict` (PR) | a person (admin or maintain) | removed by the builder's route whatever it decides; a merge round, then a "Merged" comment (it moves no label, so the stage label still records where the PR is, and names each label to take off before adding `agent:qa`) or an escalation on the PR |
 | `needs-human:blocked` | any publish job, spec-pin, protected-paths | a person answers and restarts the stage |
 | `allow:risk-2` | a person (admin or maintain) | removed on merge |
 

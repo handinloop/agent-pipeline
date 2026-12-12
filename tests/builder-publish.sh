@@ -105,16 +105,25 @@ merge_publish() { # $1 result; $2 the compare's status
   EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD publish "$1"; }
 no_labels() { ! jq -e 'select(.args[1] == "edit")' "$CALLS" > /dev/null; }
 no_adds() { ! grep -qF -- '"--add-label"' "$CALLS"; }
-stale_off() { jq -e 'select(.args[0:3] == ["pr","edit","9"] and (.args | index("agent:qa")) and (.args | index("agent:revise")))' "$CALLS" > /dev/null; }
 new_case; fx pr_view '{"labels":[]}'; fx issue_view '{"labels":[]}'; merge_publish success ahead
-expect "merge round: merged, said on the PR, a leftover stage label off, nothing added" 'comment_on 9 | grep -q "Merged\*\* .main. (at .333333333333.) into agent/issue-5, now at .222222222222." \
-  && comment_on 9 | grep -q "maintainer adds .agent:qa." && stale_off && no_adds'
+expect "merge round: merged, said on the PR, no label moved" 'comment_on 9 | grep -q "Merged\*\* .main. (at .333333333333.) into agent/issue-5, now at .222222222222." \
+  && comment_on 9 | grep -q "an admin or maintainer adds .agent:qa." && no_labels'
 new_case; fx pr_view '{"labels":[{"name":"needs-human:blocked"},{"name":"agent:qa"}]}'; fx issue_view '{"labels":[{"name":"needs-human:blocked"}]}'
 merge_publish success ahead
-expect "merge round: says where needs-human:blocked is, the PR and the issue, and leaves it on" \
-  'comment_on 9 | grep -q "removes .needs-human:blocked. from this pull request and issue #5, then adds .agent:qa." && stale_off && no_adds'
+expect "merge round: names needs-human:blocked on the PR and the issue and the leftover agent:qa, moves none" \
+  'comment_on 9 | grep -q "removes .needs-human:blocked. from this pull request and issue #5, removes .agent:qa., then adds .agent:qa." && no_labels'
 new_case; fx pr_view '{"labels":[]}'; fx issue_view '{"labels":[{"name":"needs-human:blocked"}]}'; merge_publish success ahead
 expect "merge round: blocked on the issue only, named" 'comment_on 9 | grep -q "removes .needs-human:blocked. from issue #5, then adds"'
+new_case; fx pr_view '{"labels":[{"name":"agent:revise"}]}'; fx issue_view '{"labels":[]}'; merge_publish success ahead
+expect "merge round: QA's open request for changes is said, agent:revise stays" \
+  'comment_on 9 | grep -q "QA had asked for changes that no revise round has made yet" && comment_on 9 | grep -q "removes .agent:revise., then adds .agent:qa." && no_labels'
+new_case; fx pr_view '{"labels":[{"name":"needs-human:review"}]}'; fx issue_view '{"labels":[]}'; merge_publish success ahead
+expect "merge round: a needs-human:review from before the merge is called stale, and stays" \
+  'comment_on 9 | grep -q "needs-human:review. is from QA.s review of the commit before this merge" && comment_on 9 | grep -q "removes .needs-human:review., then adds" && no_labels'
+# The PR closed while the round waited: said on the issue, not a red run.
+new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"; fx "repos/o/r/compare/$MAINSHA...$NEW" '{"status":"ahead"}'
+RESULT=success; fx "pr_list" '[]'; EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD START=$NEW run_step "$wf" "$step"
+expect "merge round: no open PR any more, said on the issue, green" '[ "$rc" = 0 ] && comment_on 5 | grep -q "no open pull request for agent/issue-5" && ! grep -q "Nothing to merge" "$CALLS"'
 # A round queued behind one that already merged: nothing to do, said as such, not a quiet-run stop.
 new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"; fx "repos/o/r/compare/$MAINSHA...$NEW" '{"status":"ahead"}'
 EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD START=$NEW publish success
@@ -155,6 +164,9 @@ expect "route timed out: said, as failed or hit its time limit" 'grep -q "failed
 new_case; rjobs; fx "repos/o/r/check-runs/201/annotations" '[]'
 EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
 expect "route cancelled by a person: nothing said, green" '[ "$rc" = 0 ] && [ ! -s "$CALLS" ]'
+new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
+EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
+expect "route cancelled, GitHub unreadable: said anyway, with a warning" 'grep -q "failed or hit its time limit" "$CALLS" && grep -q "couldn.t read why the route was cancelled" "$T/stdout"'
 
 [ "$fail" = 0 ] && echo "builder publish: all cases pass"
 exit "$fail"

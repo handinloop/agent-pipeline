@@ -140,6 +140,8 @@ new_case; mrepo; PR_STATE=closed merge_round admin
 expect "merge round: a closed PR, refused" 'mr_refused "not open"'
 new_case; mrepo; HEAD_REPO=mallory/r merge_round admin
 expect "merge round: a branch in another repository is told, nothing fetched" 'mr_refused "in another repository" && [ ! -s "$T/fetches" ]'
+new_case; mrepo; HEAD_REPO=mallory/r HAS_ROUTER_KEY=false merge_round admin
+expect "merge round: a fork PR is told so before any missing secret" 'mr_refused "in another repository" && ! grep -q "^tell=" "$T/output"'
 new_case; mrepo; BASE=release merge_round admin
 expect "merge round: a PR into another branch is told" 'mr_refused "into .release."'
 new_case; mrepo; HAS_ROUTER_KEY=false merge_round admin

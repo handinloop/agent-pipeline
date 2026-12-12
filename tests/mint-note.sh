@@ -42,7 +42,7 @@ done
 # A builder merge round: on the PR, where its label went on, not the issue.
 new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
 N=5 PR=9 run_step .github/workflows/builder.yml "$step"
-expect "builder merge round: the PR gets the note" 'posted && note 9 | grep -q "Not done"'
+expect "builder merge round: the PR gets the note, re-running only the failed jobs" 'posted && note 9 | grep -q "Not done" && note 9 | grep -q "re-run the failed jobs.*not all jobs"'
 
 new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
 N='' PR=9 run_step .github/workflows/qa.yml "$step"

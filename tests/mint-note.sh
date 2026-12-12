@@ -39,6 +39,17 @@ for wf in scoper builder; do
   expect "$wf: an edited note doesn't count" 'posted'
 done
 
+# A builder merge round mints no router token (it moves no label), so this note never comes from one.
+if ! python3 - "$root" <<'PY2'
+import pathlib, sys, yaml
+for name in ("builder.yml", "builder-wif.yml"):
+    steps = yaml.safe_load((pathlib.Path(sys.argv[1]) / ".github/workflows" / name).read_text())["jobs"]["publish"]["steps"]
+    mint = next(s for s in steps if s.get("id") == "router")
+    if mint.get("if") != "github.event_name != 'pull_request_target'":
+        sys.exit(f"FAIL: {name}: publish mints the router token in a merge round")
+PY2
+then fail=1; fi
+
 new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
 N='' PR=9 run_step .github/workflows/qa.yml "$step"
 expect "qa: the PR gets the note" 'posted && note 9 | grep -q "Not done"'

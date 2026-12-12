@@ -26,6 +26,7 @@
 | `agent:revise` (PR) | router App only | `agent:qa`, or `needs-human:blocked` |
 | `needs-human:review` (PR) | router App (from anyone else but an admin or maintainer, removed) | a person merges |
 | `apply-patch`, `merge-main` (PR) | a person (admin or maintain) | removed when the push lands or is refused; the person restarts the stage |
+| `resolve-conflict` (PR) | a person (admin or maintain) | removed by the builder's route whatever it decides; a merge round, then a "Merged" comment (it moves no label, so the stage label still records where the PR is, and names each label to take off before adding `agent:qa`) or an escalation on the PR |
 | `needs-human:blocked` | any publish job, spec-pin, protected-paths | a person answers and restarts the stage |
 | `allow:risk-2` | a person (admin or maintain) | removed on merge |
 
@@ -76,6 +77,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
 | The branch changes between a person's approval and the record | the route job refuses if the branch's last push isn't the commit it records, or came after the label |
 | The builder edits the spec it was approved against | `spec-pin` (required check) |
 | Another PR at an agent PR's head commit inherits its green checks (a check or status belongs to a commit) | `spec-pin` fails any PR whose head commit another open PR shares, a fork's included, when either is an agent's branch in this repository; the copy's failing check, on the same commit, turns the agent PR red too until the copy is closed and the agent PR's check re-run |
+| A merge round (`resolve-conflict`) runs on `pull_request_target`, which has the caller's secrets | the caller runs as it is on the default branch; the job's `if` lets in only a person's label, and the route checks the rest before fetching anything, refusing with a comment otherwise: it proceeds only for a same-repository `agent/issue-<n>` PR into the default branch, labelled by a person with the admin or maintain role, whose issue has a spec approval record; the agent job then holds only the builder App token, as in a revise round. The branch is code people with write access could push, as it is for a revise round on `pull_request` |
 | A person re-adds `agent:build` and starts a second build of finished work | the builder's route refuses it on a closed issue, or while the PR is at `agent:qa`, `agent:revise` or `needs-human:review` with nothing blocked; a restart (`needs-human:blocked`) still builds |
 | Path-filtered CI can't be a required check by name, so a PR could merge before a CI run it should have had | the optional `ci-required` status, set from the default branch's copy on `workflow_run`, from every run of the listed workflows on the commit |
 | The builder edits its reviewer's instructions | QA runs from the default branch and reads the PR as files outside its working directory |

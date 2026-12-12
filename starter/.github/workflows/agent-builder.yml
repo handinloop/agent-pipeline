@@ -1,10 +1,14 @@
 # Build: an admin or maintainer labels the issue `agent:build` (approving the spec);
-# revise: the router App labels the PR `agent:revise` after QA.
+# revise: the router App labels the PR `agent:revise` after QA; merge round: an admin or
+# maintainer labels a conflicting agent PR `resolve-conflict`. pull_request_target runs on a
+# PR with a conflict (pull_request doesn't), and runs this file as it is on the default branch.
 name: agent-builder
 on:
   issues:
     types: [labeled]
   pull_request:
+    types: [labeled]
+  pull_request_target:
     types: [labeled]
 permissions:
   contents: read
@@ -14,7 +18,9 @@ permissions:
   checks: read                   # publish tells a lost runner or a timeout from a failure
 jobs:
   builder:
-    if: github.event.label.name == 'agent:build' || github.event.label.name == 'agent:revise'
+    if: >-
+      github.event.label.name == 'agent:build' || github.event.label.name == 'agent:revise'
+      || (github.event_name == 'pull_request_target' && github.event.label.name == 'resolve-conflict')
     uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.7.7
     with:
       builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}

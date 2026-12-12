@@ -116,6 +116,12 @@ echo main > "$T/up/a.txt"; git -C "$T/up" commit -qam main2
 echo branch > "$T/work/branch/a.txt"; git -C "$T/work/branch" commit -qam branch2; git -C "$T/work/branch" fetch -q origin
 run_step "$wf" "Apply the patch, or merge the default branch" branch
 expect "merge: a conflict is named, never resolved" '! ok && grep -qF "conflicts in \`a.txt\`" <<< "$(reason)" && [ ! -f "$T/work/branch/.git/MERGE_HEAD" ]'
+expect "merge: a conflict with no workflow change from main points at resolve-conflict" 'grep -qF "Add \`resolve-conflict\`" <<< "$(reason)"'
+check merge-main alice User; repos
+echo main > "$T/up/a.txt"; echo "# changed" >> "$T/up/.github/workflows/ci.yml"; git -C "$T/up" commit -qam main2
+echo branch > "$T/work/branch/a.txt"; git -C "$T/work/branch" commit -qam branch2; git -C "$T/work/branch" fetch -q origin
+run_step "$wf" "Apply the patch, or merge the default branch" branch
+expect "merge: a conflict when main changes a workflow: by hand, not resolve-conflict" '! ok && grep -qF "merge it by hand" <<< "$(reason)" && ! grep -qF "Add \`resolve-conflict\`" <<< "$(reason)"'
 
 check merge-main alice User; repos
 printf '* merge=union\n' > "$T/work/branch/.gitattributes"; git -C "$T/work/branch" add -A; git -C "$T/work/branch" commit -qm attrs

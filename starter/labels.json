@@ -14,5 +14,6 @@
   {"name": "size:large", "color": "fbca04", "description": "Over the size threshold of added lines"},
   {"name": "allow:risk-2", "color": "000000", "description": "A person (admin or maintain) lets the agent change protected paths for this issue"},
   {"name": "apply-patch", "color": "0e8a16", "description": "Agent pipeline: a person (admin or maintain) lands the builder's proposed workflow change on the PR"},
-  {"name": "merge-main", "color": "0e8a16", "description": "Agent pipeline: a person (admin or maintain) merges the default branch into the agent's PR branch"}
+  {"name": "merge-main", "color": "0e8a16", "description": "Agent pipeline: a person (admin or maintain) merges the default branch into the agent's PR branch"},
+  {"name": "resolve-conflict", "color": "0e8a16", "description": "Agent pipeline: a person (admin or maintain) has the builder merge the default branch and resolve conflicts"}
 ]

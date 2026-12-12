@@ -249,7 +249,8 @@ sys.exit(1 if bad else 0)
 PY
 
 # The jobs' conditions: setup runs only off a finished route that asked for it, and nothing
-# else runs then (go/ok is false).
+# else runs then (go/ok is false). A route-failed job runs only off a route that failed, so
+# never beside setup.
 python3 - "$root" <<'PY' || fail=1
 import sys, yaml
 root = sys.argv[1]
@@ -263,6 +264,8 @@ for name, gate, go in [("scoper", "route", "go"), ("builder", "route", "go"), ("
         if j in (gate, "setup"):
             continue
         cond = str(job.get("if", ""))
+        if j == f"{gate}-failed" and cond == f"always() && needs.{gate}.result == 'failure'":
+            continue
         if f"outputs.{go} == 'true'" not in cond and f"outputs.{go} != 'false'" not in cond:
             bad.append(f"{name}: job {j} doesn't wait on {gate}'s {go}: {cond!r}")
 for b in bad:

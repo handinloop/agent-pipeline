@@ -6,7 +6,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib/harness.sh"
 wf=.github/workflows/builder.yml
 step="Hand on to QA, or stop"
-export N=5 RESULT HEAD_BEFORE=aaa EVENT=issues GH_TOKEN=t ROUTER_TOKEN=rt
+export N=5 RESULT HEAD_BEFORE=aaa EVENT=issues GH_TOKEN=t ROUTER_TOKEN=rt DEFAULT=main MAIN="" MERGEABLE_POLL_SECONDS=0
 publish() { # $1 result; leaves .agent-out files from the caller in $T/out
   RESULT=$1
   fx "pr_list" '[{"number":9,"isCrossRepository":false}]'
@@ -70,6 +70,60 @@ expect "cancel with a shutdown signal: generic" 'grep -q "ended: cancelled" "$CA
 new_case
 publish failure
 expect "unreadable annotations: generic, still blocked" '[ "$rc" = 0 ] && grep -q "ended: failure. Read the run.s log" "$CALLS" && grep -q needs-human:blocked "$CALLS"'
+
+# A timeout says whether the run pushed: the branch's head now against the route's.
+OLD=1111111111111111111111111111111111111111 NEW=2222222222222222222222222222222222222222
+timeout_ann() { fx "repos/o/r/check-runs/102/annotations" '[{"message":"The job has exceeded the maximum execution time of 1h0m0s"}]'; }
+new_case; timeout_ann; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"
+HEAD_BEFORE=$OLD publish cancelled
+expect "timeout that pushed: says so, no log to read" 'grep -q "It pushed agent/issue-5 (11111111 to 22222222) before the limit" "$CALLS" && grep -q "no fault in its log" "$CALLS" && grep -q needs-human:blocked "$CALLS"'
+new_case; timeout_ann; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$OLD\"}}"
+HEAD_BEFORE=$OLD publish failure
+expect "timeout that pushed nothing: says so" 'grep -q "It pushed nothing to agent/issue-5 before the limit" "$CALLS"'
+new_case; timeout_ann
+HEAD_BEFORE=$OLD publish cancelled
+expect "timeout, branch unreadable: the generic line, still blocked" 'grep -q "Its work up to its last push, if any, is on agent/issue-5" "$CALLS" && grep -q needs-human:blocked "$CALLS"'
+
+# Handing on to QA: not onto a PR that conflicts with the default branch (QA wouldn't start).
+handover() { # $1 the PR's mergeable field
+  fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"
+  fx "repos/o/r/pulls/9" "{\"mergeable\":$1}"
+  HEAD_BEFORE=$OLD publish success; }
+new_case; handover true
+expect "mergeable: handed on to QA" 'grep -qF "\"agent:qa\"" "$CALLS" && ! grep -q needs-human:blocked "$CALLS"'
+new_case; handover false
+expect "conflicting: stopped, pointing at resolve-conflict, not handed on" 'grep -q "conflicts with .main., so QA wouldn.t start" "$CALLS" && grep -q "Add .resolve-conflict." "$CALLS" \
+  && grep -q needs-human:blocked "$CALLS" && ! grep -qF "\"agent:qa\"" "$CALLS"'
+new_case; handover null
+expect "mergeability unknown: handed on, with a warning" 'grep -qF "\"agent:qa\"" "$CALLS" && grep -q "hadn.t worked out" "$T/stdout"'
+
+# A merge round (resolve-conflict): done only if the branch now holds main's commit; never moves labels.
+MAINSHA=3333333333333333333333333333333333333333
+merge_publish() { # $1 result; $2 the compare's status
+  fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"
+  [ -z "${2:-}" ] || fx "repos/o/r/compare/$MAINSHA...$NEW" "{\"status\":\"$2\"}"
+  EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD publish "$1"; }
+no_labels() { ! jq -e 'select(.args[1] == "edit")' "$CALLS" > /dev/null; }
+new_case; merge_publish success ahead
+expect "merge round: merged, said on the PR, labels untouched" 'comment_on 9 | grep -q "Merged\*\* .main. (at .333333333333.) into agent/issue-5, now at .222222222222." && comment_on 9 | grep -q "adds .agent:qa." && no_labels'
+new_case; merge_publish success diverged
+expect "merge round: pushed without main, stopped on the PR" 'comment_on 9 | grep -q "Merge round stopped:.*doesn.t contain .main." && no_labels && ! comment_on 5 | grep -q .'
+new_case; timeout_ann; merge_publish cancelled
+expect "merge round: a timeout says to add the label again" 'comment_on 9 | grep -q "add .resolve-conflict. to the pull request again" && no_labels'
+new_case; mkdir -p "$T/out"; echo "The conflict in a.txt changes what AC-2 asks." > "$T/out/escalation.md"; merge_publish success ahead
+expect "merge round: an escalation stops it on the PR" 'comment_on 9 | grep -q "Merge round stopped:\*\* the builder has a question" && comment_on 9 | grep -q "AC-2" && no_labels'
+
+# A route that fails is said on the issue or PR, once, instead of a silent red run.
+rstep="Say the route failed"
+new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
+EVENT=issues TELL=5 RUN_URL=https://github.example/o/r/actions/runs/7 run_step "$wf" "$rstep"
+expect "route failed: said on the issue, with how to retry" 'jq -r "select(.args[3] == \"repos/o/r/issues/5/comments\") | .stdin" "$CALLS" | grep -q "^<!-- agent:route-failed v1 --> \*\*Not started:\*\* the builder.s route job failed.*re-running the failed jobs"'
+new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[{"user":{"login":"github-actions[bot]"},"created_at":"t","updated_at":"t","body":"<!-- agent:route-failed v1 --> **Not started:** ..."}]'
+EVENT=pull_request_target TELL=9 RUN_URL=x run_step "$wf" "$rstep"
+expect "route failed: not said twice in a row" '[ ! -s "$CALLS" ]'
+new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
+EVENT=pull_request_target TELL=9 RUN_URL=x run_step "$wf" "$rstep"
+expect "route failed on a merge round: add the label again" 'grep -q "add .resolve-conflict. to the pull request again" "$CALLS"'
 
 [ "$fail" = 0 ] && echo "builder publish: all cases pass"
 exit "$fail"

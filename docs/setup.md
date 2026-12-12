@@ -153,7 +153,10 @@ Run each of these on a test issue and check the result:
 | Add `needs-human:review` to an agent PR by hand | the PR still can't merge: `agent-qa` is missing on its commit; from an account without admin or maintain, the label is removed with a "Not a merge gate" comment |
 | QA passes on an agent PR | the merge handoff states the PR's size and the protected paths it changes |
 | Ask the builder for a workflow change, then add `apply-patch` to its PR as an admin or maintainer | the diff from the "Workflow changes for a person to push" comment is pushed by the pusher App, with a "Applied" comment; from a write-role account, a "Not done" comment and no push |
-| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch, with a `Merged-Main` trailer; on a conflict, or an actionlint finding in a workflow that differs from the default branch's, a "Not done" comment saying which |
+| Add `merge-main` to an agent PR that is behind the default branch | the default branch is merged into the branch, with a `Merged-Main` trailer; on a conflict, or an actionlint finding in a workflow that differs from the default branch's, a "Not done" comment saying which (for a conflict, pointing at `resolve-conflict` unless the default branch's side changes a workflow) |
+| Add `resolve-conflict` to an agent PR that conflicts with the default branch, as an admin or maintainer | the label comes off, the builder merges the default branch and resolves the conflicts, and a "Merged" comment says how to hand it to QA; from a write-role account, a "Merge round not started" comment and no run; when the default branch's side changes a workflow, a refusal saying to merge by hand |
+| Let the builder hand a PR to QA while it conflicts with the default branch | `needs-human:blocked` with a comment saying QA wouldn't start, pointing at `resolve-conflict`, instead of a silent stall |
+| Break the builder's route job (an API error, say) | a red run and one "Not started" comment on the issue or PR saying the route failed, instead of a red run alone |
 | Open a pull request from a fork, from a branch named `agent/issue-1` | no agent runs |
 
 ## 9. Roll out in phases
@@ -427,12 +430,25 @@ webhook and its concurrency quota, or delete the variable.
   merged workflows that differ from the default branch's, and pushes a commit with a
   `Merged-Main` trailer; or it names the conflicted files, which you then merge by hand.
   Then restart the stage.
+- **An agent PR conflicts with the default branch** (the default branch moved on; GitHub
+  then runs no `pull_request` workflow on the PR, so neither CI nor QA starts): add
+  `resolve-conflict` to the PR (admin or maintain role). The route takes the label off,
+  and the builder merges the default branch and resolves the conflicts, keeping to the
+  approved spec, or stops with an escalation on the PR when it can't. A merge round moves
+  no stage label and asks for no QA: read the merge commit, then remove
+  `needs-human:blocked` if it's on and add `agent:qa`. It refuses when the default
+  branch's side changes `.github/workflows/`, which the builder App can't push: merge that
+  by hand. The caller needs the `pull_request_target` trigger (starter
+  `agent-builder.yml`). If the builder hands a PR on while it conflicts, publish stops it
+  with `needs-human:blocked` and says so, rather than labelling `agent:qa` for a QA run
+  GitHub won't start.
 - **A stalled item:** the scheduled gate-handoff run reminds on items waiting on a person,
   on a stage label still there after `stall-hours` (its run likely died: a lost runner or
   a cancelled run), and on an agent PR that neither it nor its issue carries a pipeline
   label on. Each reminder names the label that moves it on.
 - **A run that lost its runner or hit its time limit:** the stop comment says so, quoting
-  GitHub's annotation; a lost runner keeps no log. Work pushed so far is on the branch:
+  GitHub's annotation; a lost runner keeps no log. For the builder, a timeout's comment
+  also says whether that run pushed before the limit. Work pushed so far is on the branch:
   restart the stage, or raise `timeout-minutes`. If your runner pool (step 10) loses
   runners often, delete its switch to go back to hosted runners.
 - **Give QA more rounds:** an admin or maintainer comments exactly `Agent-Fix-Reset` on the

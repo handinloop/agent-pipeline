@@ -90,5 +90,58 @@ new_case; repo; fx "issue_view" '{"state":"CLOSED","labels":[]}'
 approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
 expect "closed issue: refused" 'refused "is closed" && ! recorded'
 
+# A merge round: an admin or maintainer labels the PR `resolve-conflict`.
+mrepo() { # origin: main and agent/issue-5 (with the spec) both change a.txt; $1 also changes a workflow on main
+  local o="$T/origin.git" w="$T/work" c=(-c user.name=t -c user.email=t@t)
+  git init -q --bare "$o"
+  git -C "$w" init -q -b main; echo base > "$w/a.txt"
+  git -C "$w" add a.txt; git -C "$w" "${c[@]}" commit -q -m base
+  git -C "$w" remote add origin "$o"; git -C "$w" -c push.negotiate=false push -q origin main
+  git -C "$w" checkout -q -b agent/issue-5
+  mkdir -p "$w/docs/specs"; echo "# Spec: #5" > "$w/docs/specs/issue-5.md"; echo branch > "$w/a.txt"
+  git -C "$w" add -A && git -C "$w" "${c[@]}" commit -q -m spec
+  git -C "$w" -c push.negotiate=false push -q origin agent/issue-5
+  SHA=$(git -C "$w" rev-parse agent/issue-5)
+  git -C "$w" checkout -q main; echo main > "$w/a.txt"
+  if [ "${1:-}" = workflow ]; then mkdir -p "$w/.github/workflows"; echo "name: ci" > "$w/.github/workflows/ci.yml"; fi
+  git -C "$w" add -A; git -C "$w" "${c[@]}" commit -q -m main2; git -C "$w" -c push.negotiate=false push -q origin main
+  MAIN=$(git -C "$w" rev-parse main)
+}
+merge_round() { # $1 the sender's role; $2 "norecord" for no approval record
+  local rec='[]'
+  [ "${2:-}" = norecord ] || rec="[{\"user\":{\"login\":\"github-actions[bot]\"},\"created_at\":\"t\",\"updated_at\":\"t\",\"body\":\"<!-- agent:spec-approved v1 sha=$SHA blob=b -->\"}]"
+  fx "repos/o/r/collaborators/$SENDER/permission" "{\"role_name\":\"${1:-admin}\"}"
+  fx "repos/o/r/issues/5/comments?per_page=100" "$rec"
+  fx "issue_view" '{"state":"OPEN","labels":[]}'
+  run_step "$wf" "$step"
+}
+mr_refused() { # $1 the reason the refusal must give: on the PR, the label off, green
+  [ "$rc" = 0 ] && grep -qx go=false "$T/output" && label_off \
+    && jq -r 'select(.args[0:3] == ["issue","comment","9"]) | .stdin' "$CALLS" | grep -q "Merge round not started:.*$1"; }
+label_off() { grep -qF '"-X", "DELETE", "repos/o/r/issues/9/labels/resolve-conflict"' "$CALLS"; }
+export EVENT=pull_request_target BRANCH=agent/issue-5 PR=9 PR_STATE=open DEFAULT=main ISSUE=''
+
+new_case; mrepo; merge_round admin
+expect "merge round: accepted, the label off, main's commit handed on" '[ "$rc" = 0 ] && grep -qx go=true "$T/output" && label_off \
+  && grep -qx "main=$MAIN" "$T/output" && grep -qx pr=9 "$T/output" && grep -qx n=5 "$T/output" && grep -qx "head=$SHA" "$T/output" \
+  && grep -q "^task=Merge round on PR #9: merge .main. (at $MAIN)" "$T/output"'
+expect "merge round: fetched with the job's token" 'fetched_with_token'
+new_case; mrepo; merge_round write
+expect "merge round: write role refused, on the PR" 'mr_refused "role: write"'
+new_case; mrepo; merge_round admin norecord
+expect "merge round: no approved spec, refused" 'mr_refused "no spec approval record on #5"'
+new_case; mrepo workflow; merge_round maintain
+expect "merge round: main brings a workflow change the builder can't push, refused" 'mr_refused "can.t push"'
+new_case; mrepo; git -C "$T/work" -c push.negotiate=false push -q origin "+$MAIN:refs/heads/agent/issue-5"; merge_round admin
+expect "merge round: the branch already has main, refused" 'mr_refused "nothing to merge"'
+new_case; mrepo; BRANCH=agent/issue-5x merge_round admin
+expect "merge round: an unexpected branch is told, not a red run" 'mr_refused "agent/issue-<n> branches only"'
+new_case; mrepo; PR_STATE=closed merge_round admin
+expect "merge round: a closed PR, refused" 'mr_refused "not open"'
+new_case; mrepo; HAS_ROUTER_KEY=false merge_round admin
+expect "merge round: a missing key is said on the PR" 'grep -qx tell=9 "$T/output" && grep -qx setup=router-key "$T/output" && label_off'
+new_case; mrepo; HAS_ROUTER_KEY=false merge_round triage
+expect "merge round: a missing key isn't said to someone who can't start one" '! grep -q "^tell=" "$T/output" && mr_refused "role: triage"'
+
 [ "$fail" = 0 ] && echo "builder route: all cases pass"
 exit "$fail"

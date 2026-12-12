@@ -7,7 +7,8 @@
 #   must be under .github/workflows/; no binary, symlink, submodule, rename or copy.
 # - `merge-main` merges the default branch into the PR's branch, for when the builder's
 #   own merge is refused because the default branch brings in a workflow change. It never
-#   resolves a conflict: it names the conflicted paths and stops.
+#   resolves a conflict: it names the conflicted paths and stops, pointing at the builder's
+#   `resolve-conflict` merge round when the default branch's side changes no workflow.
 #
 # Reading the diff and deciding to land it stays the person's. This does the checkout,
 # apply or merge, lint and push. Neither label re-adds a stage label, removes
@@ -240,7 +241,14 @@ jobs:
                 def code: ([scan("`+") | length] | max // 0) as $n | ("`" * ($n + 1)) as $t | $t + . + $t;
                 split("\n") | map(select(. != "") | code) | join(", ")')
               g merge --abort || true
-              refuse "merging \`$DEFAULT\` conflicts in ${conflicts:-files it could not list}. This never resolves a conflict: merge it by hand and push."
+              # The builder can resolve it (resolve-conflict) unless the default branch's side brings
+              # in a workflow change, which the builder App can't push either.
+              if [ -n "$(git diff --name-only "$mb" "refs/remotes/origin/$DEFAULT" -- .github/workflows/)" ]; then
+                next="\`$DEFAULT\` also brings in a change under \`.github/workflows/\`, which the builder App can't push, so merge it by hand and push."
+              else
+                next="Add \`resolve-conflict\` to the pull request to have the builder merge it and resolve the conflicts, or merge it by hand and push."
+              fi
+              refuse "merging \`$DEFAULT\` conflicts in ${conflicts:-files it could not list}. This never resolves a conflict. $next"
             fi
           fi
           echo "ok=true" >> "$GITHUB_OUTPUT"

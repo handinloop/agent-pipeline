@@ -39,6 +39,11 @@ for wf in scoper builder; do
   expect "$wf: an edited note doesn't count" 'posted'
 done
 
+# A builder merge round: on the PR, where its label went on, not the issue.
+new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
+N=5 PR=9 run_step .github/workflows/builder.yml "$step"
+expect "builder merge round: the PR gets the note" 'posted && note 9 | grep -q "Not done"'
+
 new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
 N='' PR=9 run_step .github/workflows/qa.yml "$step"
 expect "qa: the PR gets the note" 'posted && note 9 | grep -q "Not done"'

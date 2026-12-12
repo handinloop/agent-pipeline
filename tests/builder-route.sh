@@ -119,7 +119,7 @@ mr_refused() { # $1 the reason the refusal must give: on the PR, the label off, 
   [ "$rc" = 0 ] && grep -qx go=false "$T/output" && label_off \
     && jq -r 'select(.args[0:3] == ["issue","comment","9"]) | .stdin' "$CALLS" | grep -q "Merge round not started:.*$1"; }
 label_off() { grep -qF '"-X", "DELETE", "repos/o/r/issues/9/labels/resolve-conflict"' "$CALLS"; }
-export EVENT=pull_request_target BRANCH=agent/issue-5 PR=9 PR_STATE=open DEFAULT=main ISSUE=''
+export EVENT=pull_request_target BRANCH=agent/issue-5 PR=9 PR_STATE=open DEFAULT=main ISSUE='' HEAD_REPO=o/r BASE=main
 
 new_case; mrepo; merge_round admin
 expect "merge round: accepted, the label off, main's commit handed on" '[ "$rc" = 0 ] && grep -qx go=true "$T/output" && label_off \
@@ -138,6 +138,10 @@ new_case; mrepo; BRANCH=agent/issue-5x merge_round admin
 expect "merge round: an unexpected branch is told, not a red run" 'mr_refused "agent/issue-<n> branches only"'
 new_case; mrepo; PR_STATE=closed merge_round admin
 expect "merge round: a closed PR, refused" 'mr_refused "not open"'
+new_case; mrepo; HEAD_REPO=mallory/r merge_round admin
+expect "merge round: a branch in another repository is told, nothing fetched" 'mr_refused "in another repository" && [ ! -s "$T/fetches" ]'
+new_case; mrepo; BASE=release merge_round admin
+expect "merge round: a PR into another branch is told" 'mr_refused "into .release."'
 new_case; mrepo; HAS_ROUTER_KEY=false merge_round admin
 expect "merge round: a missing key is said on the PR" 'grep -qx tell=9 "$T/output" && grep -qx setup=router-key "$T/output" && label_off'
 new_case; mrepo; HAS_ROUTER_KEY=false merge_round triage

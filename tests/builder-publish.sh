@@ -6,7 +6,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib/harness.sh"
 wf=.github/workflows/builder.yml
 step="Hand on to QA, or stop"
-export N=5 RESULT HEAD_BEFORE=aaa EVENT=issues GH_TOKEN=t ROUTER_TOKEN=rt DEFAULT=main MAIN="" MERGEABLE_POLL_SECONDS=0
+export N=5 RESULT HEAD_BEFORE=aaa EVENT=issues GH_TOKEN=t ROUTER_TOKEN=rt DEFAULT=main MAIN="" START="" MERGEABLE_POLL_SECONDS=0
 publish() { # $1 result; leaves .agent-out files from the caller in $T/out
   RESULT=$1
   fx "pr_list" '[{"number":9,"isCrossRepository":false}]'
@@ -92,7 +92,7 @@ handover() { # $1 the PR's mergeable field
 new_case; handover true
 expect "mergeable: handed on to QA" 'grep -qF "\"agent:qa\"" "$CALLS" && ! grep -q needs-human:blocked "$CALLS"'
 new_case; handover false
-expect "conflicting: stopped, pointing at resolve-conflict, not handed on" 'grep -q "conflicts with .main., so QA wouldn.t start" "$CALLS" && grep -q "Add .resolve-conflict." "$CALLS" \
+expect "conflicting: stopped, pointing at resolve-conflict and the trigger it needs, not handed on" 'grep -q "conflicts with .main., so QA wouldn.t start" "$CALLS" && grep -q "add .resolve-conflict." "$CALLS" && grep -q "pull_request_target. trigger" "$CALLS" \
   && grep -q needs-human:blocked "$CALLS" && ! grep -qF "\"agent:qa\"" "$CALLS"'
 new_case; handover null
 expect "mergeability unknown: handed on, with a warning" 'grep -qF "\"agent:qa\"" "$CALLS" && grep -q "hadn.t worked out" "$T/stdout"'
@@ -104,8 +104,31 @@ merge_publish() { # $1 result; $2 the compare's status
   [ -z "${2:-}" ] || fx "repos/o/r/compare/$MAINSHA...$NEW" "{\"status\":\"$2\"}"
   EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD publish "$1"; }
 no_labels() { ! jq -e 'select(.args[1] == "edit")' "$CALLS" > /dev/null; }
-new_case; merge_publish success ahead
-expect "merge round: merged, said on the PR, labels untouched" 'comment_on 9 | grep -q "Merged\*\* .main. (at .333333333333.) into agent/issue-5, now at .222222222222." && comment_on 9 | grep -q "adds .agent:qa." && no_labels'
+no_adds() { ! grep -qF -- '"--add-label"' "$CALLS"; }
+stale_off() { jq -e 'select(.args[0:3] == ["pr","edit","9"] and (.args | index("agent:qa")) and (.args | index("agent:revise")))' "$CALLS" > /dev/null; }
+new_case; fx pr_view '{"labels":[]}'; fx issue_view '{"labels":[]}'; merge_publish success ahead
+expect "merge round: merged, said on the PR, a leftover stage label off, nothing added" 'comment_on 9 | grep -q "Merged\*\* .main. (at .333333333333.) into agent/issue-5, now at .222222222222." \
+  && comment_on 9 | grep -q "maintainer adds .agent:qa." && stale_off && no_adds'
+new_case; fx pr_view '{"labels":[{"name":"needs-human:blocked"},{"name":"agent:qa"}]}'; fx issue_view '{"labels":[{"name":"needs-human:blocked"}]}'
+merge_publish success ahead
+expect "merge round: says where needs-human:blocked is, the PR and the issue, and leaves it on" \
+  'comment_on 9 | grep -q "removes .needs-human:blocked. from this pull request and issue #5, then adds .agent:qa." && stale_off && no_adds'
+new_case; fx pr_view '{"labels":[]}'; fx issue_view '{"labels":[{"name":"needs-human:blocked"}]}'; merge_publish success ahead
+expect "merge round: blocked on the issue only, named" 'comment_on 9 | grep -q "removes .needs-human:blocked. from issue #5, then adds"'
+# A round queued behind one that already merged: nothing to do, said as such, not a quiet-run stop.
+new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"; fx "repos/o/r/compare/$MAINSHA...$NEW" '{"status":"ahead"}'
+EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD START=$NEW publish success
+expect "merge round: already merged by an earlier round, nothing to merge" 'comment_on 9 | grep -q "Nothing to merge:\*\* agent/issue-5 already had .main." && ! grep -q "Merge round stopped" "$CALLS" && no_labels'
+new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"; fx "repos/o/r/compare/$MAINSHA...$NEW" '{"status":"diverged"}'
+EVENT=pull_request_target MAIN=$MAINSHA HEAD_BEFORE=$OLD START=$NEW publish success
+expect "merge round: pushed nothing, main not in: a quiet run" 'comment_on 9 | grep -q "Merge round stopped:\*\* quiet run" && no_labels'
+# A revise round whose branch moved before the build started and that pushed nothing: quiet, not handed on.
+new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"
+EVENT=pull_request HEAD_BEFORE=$OLD START=$NEW publish success
+expect "pushed nothing since the build started: a quiet run" 'grep -q "quiet run" "$CALLS" && ! grep -qF "\"agent:qa\"" "$CALLS"'
+# A workflow change in a merge round: landed, then resolve-conflict again, not agent:build.
+new_case; mkdir -p "$T/out"; printf 'diff --git a/x b/x\n+y\n' > "$T/out/workflow-changes.diff"; merge_publish success ahead
+expect "merge round: workflow changes say to add resolve-conflict again" 'grep -q "then adds .resolve-conflict. to this pull request again" "$T/changes.md" && ! grep -q "re-adds .agent:build." "$T/changes.md"'
 new_case; merge_publish success diverged
 expect "merge round: pushed without main, stopped on the PR" 'comment_on 9 | grep -q "Merge round stopped:.*doesn.t contain .main." && no_labels && ! comment_on 5 | grep -q .'
 new_case; timeout_ann; merge_publish cancelled
@@ -116,14 +139,22 @@ expect "merge round: an escalation stops it on the PR" 'comment_on 9 | grep -q "
 # A route that fails is said on the issue or PR, once, instead of a silent red run.
 rstep="Say the route failed"
 new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
-EVENT=issues TELL=5 RUN_URL=https://github.example/o/r/actions/runs/7 run_step "$wf" "$rstep"
+EVENT=issues RESULT=failure TELL=5 RUN_URL=https://github.example/o/r/actions/runs/7 run_step "$wf" "$rstep"
 expect "route failed: said on the issue, with how to retry" 'jq -r "select(.args[3] == \"repos/o/r/issues/5/comments\") | .stdin" "$CALLS" | grep -q "^<!-- agent:route-failed v1 --> \*\*Not started:\*\* the builder.s route job failed.*re-running the failed jobs"'
 new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[{"user":{"login":"github-actions[bot]"},"created_at":"t","updated_at":"t","body":"<!-- agent:route-failed v1 --> **Not started:** ..."}]'
-EVENT=pull_request_target TELL=9 RUN_URL=x run_step "$wf" "$rstep"
+EVENT=pull_request_target RESULT=failure TELL=9 RUN_URL=x run_step "$wf" "$rstep"
 expect "route failed: not said twice in a row" '[ ! -s "$CALLS" ]'
 new_case; fx "repos/o/r/issues/9/comments?per_page=100" '[]'
-EVENT=pull_request_target TELL=9 RUN_URL=x run_step "$wf" "$rstep"
+EVENT=pull_request_target RESULT=failure TELL=9 RUN_URL=x run_step "$wf" "$rstep"
 expect "route failed on a merge round: add the label again" 'grep -q "add .resolve-conflict. to the pull request again" "$CALLS"'
+# A cancelled route: said only when GitHub's annotation says it hit its time limit.
+rjobs() { fx "repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100" '{"jobs":[{"id":201,"name":"builder / route"}]}'; }
+new_case; rjobs; fx "repos/o/r/check-runs/201/annotations" '[{"message":"The job has exceeded the maximum execution time of 5m0s"}]'; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
+EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
+expect "route timed out: said, as failed or hit its time limit" 'grep -q "failed or hit its time limit" "$CALLS"'
+new_case; rjobs; fx "repos/o/r/check-runs/201/annotations" '[]'
+EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
+expect "route cancelled by a person: nothing said, green" '[ "$rc" = 0 ] && [ ! -s "$CALLS" ]'
 
 [ "$fail" = 0 ] && echo "builder publish: all cases pass"
 exit "$fail"

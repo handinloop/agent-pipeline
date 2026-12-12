@@ -21,7 +21,7 @@ jobs:
     if: >-
       github.event.label.name == 'agent:build' || github.event.label.name == 'agent:revise'
       || (github.event_name == 'pull_request_target' && github.event.label.name == 'resolve-conflict')
-    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.7.7
+    uses: handinloop/agent-pipeline/.github/workflows/builder.yml@v0.8.0
     with:
       builder-app-client-id: ${{ vars.AGENT_BUILDER_CLIENT_ID }}
       builder-app-slug: ${{ vars.AGENT_BUILDER_SLUG }}

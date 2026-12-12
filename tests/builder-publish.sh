@@ -187,5 +187,21 @@ fx "repos/o/r/check-runs/201/annotations" '[{"message":"The job has exceeded the
 EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
 expect "route timed out, a later read failed: said, no warning" 'grep -q "failed or hit its time limit" "$CALLS" && ! grep -q "couldn.t read why" "$T/stdout"'
 
+# Re-running only a failed job keeps the jobs before it from the earlier attempt, and their
+# artifacts carry that attempt's number: each download names the attempt of the job that uploaded.
+python3 - "$root" <<'PY2' || fail=1
+import pathlib, sys, yaml
+for name in ("builder.yml", "builder-wif.yml"):
+    jobs = yaml.safe_load((pathlib.Path(sys.argv[1]) / ".github/workflows" / name).read_text())["jobs"]
+    want = {"build": "agent-in-builder-${{ github.run_id }}-${{ needs.route.outputs.attempt || github.run_attempt }}",
+            "publish": "agent-out-builder-${{ github.run_id }}-${{ needs.build.outputs.attempt || github.run_attempt }}"}
+    for job, up in (("route", "build"), ("build", "publish")):
+        if jobs[job]["outputs"].get("attempt") != "${{ github.run_attempt }}":
+            print(f"FAIL: {name}: {job} doesn't output its attempt"); sys.exit(1)
+        got = [s["with"]["name"] for s in jobs[up]["steps"] if "download-artifact" in str(s.get("uses", ""))]
+        if got != [want[up]]:
+            print(f"FAIL: {name}: {up} downloads {got}, not {want[up]}"); sys.exit(1)
+PY2
+
 [ "$fail" = 0 ] && echo "builder publish: all cases pass"
 exit "$fail"

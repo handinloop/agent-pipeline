@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0
+
 - **A `resolve-conflict` label has the builder merge the default branch into a conflicting agent PR.**
   - **What went wrong:** when the default branch moves on and an agent PR conflicts with it, GitHub runs no `pull_request` workflow on the PR, so neither CI nor QA starts and a review starts nothing. `merge-main` refuses a conflict by design. The only ways forward were a hand merge, or re-adding `agent:build`, which re-approves the spec and runs a whole build to merge.
   - **The fix:** an admin or maintainer adds `resolve-conflict` to the PR. The caller runs `builder.yml` on `pull_request_target` (which runs on a conflicting PR, from the default branch's copy of the caller). The route takes the label off whatever it decides, so it is never left on, and starts a merge round only for a same-repository `agent/issue-<n>` PR into the default branch whose issue has a spec approval record, and only when the branch doesn't already have the default branch. Anything else gets a "Merge round not started" comment on the PR saying why: a sender without the role, a branch from another repository, a PR into another branch, another branch name, or a default branch whose side changes `.github/workflows/` (the builder App can't push that merge: merge it by hand).

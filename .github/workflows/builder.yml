@@ -377,17 +377,22 @@ jobs:
           # (or GitHub's) and says nothing.
           # If GitHub can't be read, it may have been the time limit, so it is said anyway.
           if [ "$RESULT" = cancelled ]; then
-            hit=""
+            hit=""; err=""
             if jobs=$(gh api --paginate "repos/$R/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" 2>/dev/null); then
-              ids=$(jq -rs '[.[].jobs[]] | map(select(.name == "route" or (.name | endswith(" / route")))) | .[].id' <<< "$jobs" 2>/dev/null) || hit=unknown
-              [ -n "$ids" ] || hit=unknown
+              ids=$(jq -rs '[.[].jobs[]] | map(select(.name == "route" or (.name | endswith(" / route")))) | .[].id' <<< "$jobs" 2>/dev/null) || err=1
+              [ -n "$ids" ] || err=1
               for id in $ids; do
-                a=$(gh api "repos/$R/check-runs/$id/annotations" --jq '.[].message' 2>/dev/null) || { hit=unknown; break; }
-                if grep -qi 'exceeded the maximum execution time' <<< "$a"; then hit=yes; fi
+                if a=$(gh api "repos/$R/check-runs/$id/annotations" --jq '.[].message' 2>/dev/null); then
+                  if grep -qi 'exceeded the maximum execution time' <<< "$a"; then hit=yes; fi
+                else
+                  err=1
+                fi
               done
             else
-              hit=unknown
+              err=1
             fi
+            # A read that failed matters only if no read found the time limit.
+            [ -n "$hit" ] || [ -z "$err" ] || hit=unknown
             [ -n "$hit" ] || { echo "the route job was cancelled"; exit 0; }
             [ "$hit" != unknown ] || echo "::warning::couldn't read why the route was cancelled; saying so in case it hit its time limit."
           fi
@@ -420,6 +425,7 @@ jobs:
       contents: read
     outputs:
       start: ${{ steps.start.outputs.sha }}
+      attempt: ${{ github.run_attempt }}   # names its agent-out artifact, which publish downloads
     env:
       N: ${{ needs.route.outputs.n }}
       ALLOW_RISK2: ${{ needs.route.outputs.allow2 == 'true' && '1' || '0' }}   # read by .claude/hooks/guard-paths.sh
@@ -557,10 +563,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
-          name: agent-out-builder-${{ github.run_id }}-${{ github.run_attempt }}
+          # The build job's attempt, not this one's: re-running only a failed publish job keeps the
+          # build job, and its artifact, from the attempt before.
+          name: agent-out-builder-${{ github.run_id }}-${{ needs.build.outputs.attempt || github.run_attempt }}
           path: ${{ runner.temp }}/out
+      # A merge round moves no label and posts with the job's own token: it needs no router token.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: router
+        if: github.event_name != 'pull_request_target'
         with:
           client-id: ${{ inputs.router-app-client-id }}
           private-key: ${{ secrets.ROUTER_APP_PRIVATE_KEY }}
@@ -574,12 +584,11 @@ jobs:
         if: failure() && steps.router.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.route.outputs.pr }}              # a merge round's PR, where its label went on
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          TELL=${PR:-${N:-}}
+          TELL=${N:-${PR:-}}
           [[ "$TELL" =~ ^[0-9]+$ ]] || { echo "::error::the router App's token couldn't be minted"; exit 1; }
           # The CI fixer stays quiet on a run its branch moved on from, and on a PR a person owns.
           if [ "${STALE:-}" = true ]; then echo "::error::the router App's token couldn't be minted"; exit 1; fi
@@ -593,12 +602,7 @@ jobs:
           if [[ "$last" != "$m"* ]]; then
             msg="$m **Not done:** the router App's token couldn't be minted, so this stage couldn't post its result or move labels."
             msg+=" Check the \`router-app-client-id\` input (the starter passes \`vars.AGENT_ROUTER_CLIENT_ID\`), the \`ROUTER_APP_PRIVATE_KEY\` secret, and that the App is installed on this repository (docs/setup.md)."
-            if [ -n "${PR:-}" ]; then
-              # A merge round: re-running the route would find the merge already pushed.
-              msg+=" Then re-run the failed jobs of $RUN_URL (not all jobs: the route would find the merge already pushed and refuse)."
-            else
-              msg+=" Then re-run all jobs of $RUN_URL."
-            fi
+            msg+=" Then re-run all jobs of $RUN_URL."
             printf '%s\n' "$msg" | gh api -X POST "repos/$R/issues/$TELL/comments" -F body=@- > /dev/null
           fi
           echo "::error::the router App's token couldn't be minted"
@@ -707,7 +711,8 @@ jobs:
           [ -z "$changes" ] || block "the change needs a workflow edit only a person can push."
           now=$(gh api "repos/$R/branches/$b" --jq .commit.sha 2>/dev/null || echo none)
           [ "$now" != none ] || block "no branch $b."
-          [ -n "$pr" ] || block "no open pull request for $b."
+          # A merge round needs its PR for the checks below; a build or revise round checks after a quiet run.
+          [ "$EVENT" != pull_request_target ] || [ -n "$pr" ] || block "no open pull request for $b."
           if [ "$EVENT" = pull_request_target ] && [[ "${START:-}" =~ ^[0-9a-f]{40}$ ]] && [ "$now" = "$START" ]; then
             # Pushed nothing: done if the branch already held the commit when the run started
             # (an earlier round queued ahead of this one, or a person, merged it), else a quiet run below.
@@ -722,6 +727,7 @@ jobs:
           # Pushed nothing since the route looked, or since this run started (the branch can move
           # between the two, while the build job waits for the branch's concurrency group).
           if [ "$now" = "$HEAD_BEFORE" ] || [ "$now" = "${START:-}" ]; then block "quiet run: the builder pushed nothing."; fi
+          [ -n "$pr" ] || block "no open pull request for $b."
           if [ "$EVENT" = pull_request_target ]; then
             # The merge is done only if the branch now holds the default branch's commit the round
             # was given: the base of a compare from it is then an ancestor ("ahead" or "identical").
@@ -735,25 +741,36 @@ jobs:
             # on for another reason. The comment says, from the labels that are on, what a person
             # takes off before adding `agent:qa`: a label already on sends no `labeled` event when
             # added again, and GitHub ran no pull_request workflow while the PR conflicted.
-            pl=$(gh pr view "$pr" -R "$R" --json labels --jq '.labels[].name' 2>/dev/null || true)
-            il=$(gh issue view "$N" -R "$R" --json labels --jq '.labels[].name' 2>/dev/null || true)
-            on=""
-            if grep -qx 'needs-human:blocked' <<< "$pl"; then on="this pull request"; fi
-            if grep -qx 'needs-human:blocked' <<< "$il"; then on="${on:+$on and }issue #$N"; fi
+            # A label read that fails is said, with every label to check, rather than read as none.
+            unread=""
+            pl=$(gh pr view "$pr" -R "$R" --json labels --jq '.labels[].name' 2>/dev/null) || { pl=""; unread="this pull request"; }
+            il=$(gh issue view "$N" -R "$R" --json labels --jq '.labels[].name' 2>/dev/null) || { il=""; unread="${unread:+$unread and }issue #$N"; }
             steps=""
-            # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
-            [ -z "$on" ] || steps+='removes `needs-human:blocked` from '"$on"', '
-            for l in agent:qa agent:revise needs-human:review; do
+            if [ -n "$unread" ]; then
+              echo "::warning::couldn't read the labels on $unread; the comment lists every label to check."
               # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
-              if grep -qx "$l" <<< "$pl"; then steps+='removes `'"$l"'`, '; fi
-            done
-            [ -z "$steps" ] || steps+="then "
+              steps='removes `needs-human:blocked` from this pull request and issue #'"$N"', and `agent:qa`, `agent:revise` and `needs-human:review` from this pull request, where they are on, then '
+            else
+              on=""
+              if grep -qx 'needs-human:blocked' <<< "$pl"; then on="this pull request"; fi
+              if grep -qx 'needs-human:blocked' <<< "$il"; then on="${on:+$on and }issue #$N"; fi
+              # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+              [ -z "$on" ] || steps+='removes `needs-human:blocked` from '"$on"', '
+              for l in agent:qa agent:revise needs-human:review; do
+                # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
+                if grep -qx "$l" <<< "$pl"; then steps+='removes `'"$l"'`, '; fi
+              done
+              [ -z "$steps" ] || steps+="then "
+            fi
             # shellcheck disable=SC2016  # backticks are Markdown, not command substitution
             {
               printf '<!-- agent:merge-round v1 --> **Merged** `%s` (at `%s`) into %s, now at `%s`, resolving its conflicts. Read the merge commit. QA hasn'"'"'t reviewed this commit.\n' \
                 "$DEFAULT" "${MAIN:0:12}" "$b" "${now:0:12}"
+              if [ -n "$unread" ]; then
+                echo "I couldn't read the labels on $unread, so the step below names every label to check."
+              fi
               if grep -qx 'agent:revise' <<< "$pl"; then
-                echo 'QA had asked for changes that no revise round has made yet (GitHub runs no workflow on a conflicting pull request). When QA reviews this commit, it asks for them again if they still apply.'
+                echo '`agent:revise` is from QA'"'"'s review of an earlier commit. If a revise round is running, let it finish first. Otherwise, when QA reviews this commit, it asks for those changes again if they still apply.'
               fi
               if grep -qx 'needs-human:review' <<< "$pl"; then
                 echo '`needs-human:review` is from QA'"'"'s review of the commit before this merge, not of this one.'

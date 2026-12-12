@@ -436,8 +436,10 @@ webhook and its concurrency quota, or delete the variable.
   and the builder merges the default branch and resolves the conflicts, keeping to the
   approved spec, or stops with an escalation on the PR when it can't. A merge round asks
   for no QA and moves no label. Its comment names each label to take off first
-  (`needs-human:blocked` on the PR or the issue, and a leftover `agent:qa`, `agent:revise`
-  or `needs-human:review`: a label already on starts nothing when added again). Read the
+  (`needs-human:blocked` on the PR or the issue; a leftover `agent:qa`, since a label already
+  on starts nothing when added again; and `agent:revise` or `needs-human:review`, which are
+  from QA's review of the commit before the merge). If it can't read the labels, it says so
+  and names every one to check. Read the
   merge commit, take those off, then add `agent:qa`. It refuses, with a comment, when the
   default branch's side changes `.github/workflows/`, which the builder App can't push
   (merge that by hand), and for a PR that isn't this repository's `agent/issue-<n>` into

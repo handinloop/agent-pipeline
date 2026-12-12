@@ -115,8 +115,15 @@ expect "merge round: names needs-human:blocked on the PR and the issue and the l
 new_case; fx pr_view '{"labels":[]}'; fx issue_view '{"labels":[{"name":"needs-human:blocked"}]}'; merge_publish success ahead
 expect "merge round: blocked on the issue only, named" 'comment_on 9 | grep -q "removes .needs-human:blocked. from issue #5, then adds"'
 new_case; fx pr_view '{"labels":[{"name":"agent:revise"}]}'; fx issue_view '{"labels":[]}'; merge_publish success ahead
-expect "merge round: QA's open request for changes is said, agent:revise stays" \
-  'comment_on 9 | grep -q "QA had asked for changes that no revise round has made yet" && comment_on 9 | grep -q "removes .agent:revise., then adds .agent:qa." && no_labels'
+expect "merge round: QA's earlier request for changes is said, with a running revise round to finish first, agent:revise stays" \
+  'comment_on 9 | grep -q "agent:revise. is from QA.s review of an earlier commit. If a revise round is running, let it finish first" && comment_on 9 | grep -q "removes .agent:revise., then adds .agent:qa." && no_labels'
+# A label read that fails is said, and the comment names every label to check, not only agent:qa.
+new_case; fx issue_view '{"labels":[]}'; merge_publish success ahead
+expect "merge round: the PR's labels unreadable: said, every label named, a warning" \
+  'comment_on 9 | grep -q "couldn.t read the labels on this pull request, so" && comment_on 9 | grep -q "removes .needs-human:blocked. from this pull request and issue #5, and .agent:qa., .agent:revise. and .needs-human:review. from this pull request, where they are on, then adds .agent:qa." \
+  && grep -q "::warning::couldn.t read the labels on this pull request" "$T/stdout" && no_labels'
+new_case; fx pr_view '{"labels":[]}'; merge_publish success ahead
+expect "merge round: the issue's labels unreadable: said too" 'comment_on 9 | grep -q "couldn.t read the labels on issue #5, so" && comment_on 9 | grep -q "removes .needs-human:blocked. from this pull request and issue #5"'
 new_case; fx pr_view '{"labels":[{"name":"needs-human:review"}]}'; fx issue_view '{"labels":[]}'; merge_publish success ahead
 expect "merge round: a needs-human:review from before the merge is called stale, and stays" \
   'comment_on 9 | grep -q "needs-human:review. is from QA.s review of the commit before this merge" && comment_on 9 | grep -q "removes .needs-human:review., then adds" && no_labels'
@@ -135,6 +142,13 @@ expect "merge round: pushed nothing, main not in: a quiet run" 'comment_on 9 | g
 new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"
 EVENT=pull_request HEAD_BEFORE=$OLD START=$NEW publish success
 expect "pushed nothing since the build started: a quiet run" 'grep -q "quiet run" "$CALLS" && ! grep -qF "\"agent:qa\"" "$CALLS"'
+# A build round that pushed nothing and has no PR is a quiet run, as before merge rounds.
+new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$OLD\"}}"
+RESULT=success; fx "pr_list" '[]'; HEAD_BEFORE=$OLD run_step "$wf" "$step"
+expect "build round, pushed nothing, no PR: still a quiet run" 'comment_on 5 | grep -q "Stopped:\*\* quiet run" && ! grep -q "no open pull request" "$CALLS"'
+new_case; fx "repos/o/r/branches/agent/issue-5" "{\"commit\":{\"sha\":\"$NEW\"}}"
+RESULT=success; fx "pr_list" '[]'; HEAD_BEFORE=$OLD run_step "$wf" "$step"
+expect "build round, pushed, no PR: no open pull request" 'comment_on 5 | grep -q "Stopped:\*\* no open pull request for agent/issue-5"'
 # A workflow change in a merge round: landed, then resolve-conflict again, not agent:build.
 new_case; mkdir -p "$T/out"; printf 'diff --git a/x b/x\n+y\n' > "$T/out/workflow-changes.diff"; merge_publish success ahead
 expect "merge round: workflow changes say to add resolve-conflict again" 'grep -q "then adds .resolve-conflict. to this pull request again" "$T/changes.md" && ! grep -q "re-adds .agent:build." "$T/changes.md"'
@@ -167,6 +181,11 @@ expect "route cancelled by a person: nothing said, green" '[ "$rc" = 0 ] && [ ! 
 new_case; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
 EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
 expect "route cancelled, GitHub unreadable: said anyway, with a warning" 'grep -q "failed or hit its time limit" "$CALLS" && grep -q "couldn.t read why the route was cancelled" "$T/stdout"'
+# One annotation read found the time limit and a later one failed: the hit stands, no warning.
+new_case; fx "repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100" '{"jobs":[{"id":201,"name":"builder / route"},{"id":202,"name":"x / route"}]}'
+fx "repos/o/r/check-runs/201/annotations" '[{"message":"The job has exceeded the maximum execution time of 5m0s"}]'; fx "repos/o/r/issues/5/comments?per_page=100" '[]'
+EVENT=issues RESULT=cancelled TELL=5 RUN_URL=x run_step "$wf" "$rstep"
+expect "route timed out, a later read failed: said, no warning" 'grep -q "failed or hit its time limit" "$CALLS" && ! grep -q "couldn.t read why" "$T/stdout"'
 
 [ "$fail" = 0 ] && echo "builder publish: all cases pass"
 exit "$fail"

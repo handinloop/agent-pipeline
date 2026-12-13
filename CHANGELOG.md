@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.2
+
 - **Re-running only a failed job finds the earlier job's output in every workflow, not just the builder.** Artifacts carry the attempt number of the job that uploaded them, and re-running only a failed job keeps the jobs before it from the earlier attempt. The scoper, Jira scoper, CI fixer and QA downloaded with their own attempt's number, so after "Re-run failed jobs":
   - a re-run publish job found no agent output and reported a quiet run ("the scoper wrote no spec", "no spec written", "no verdict written"), or, in the CI fixer, lost the fixer's question, though the agent had finished;
   - a re-run scope or fix job couldn't find its input from the route, and failed.

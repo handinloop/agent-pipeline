@@ -6,7 +6,7 @@
   - a re-run publish job found no agent output and reported a quiet run ("the scoper wrote no spec", "no spec written", "no verdict written"), or, in the CI fixer, lost the fixer's question, though the agent had finished;
   - a re-run scope or fix job couldn't find its input from the route, and failed.
   - **The fix:** as in 0.8.0's builder, each uploading job outputs `attempt`, and each download names `needs.<job>.outputs.attempt`, falling back to the current attempt when that job didn't run. The output is GitHub's own run attempt, not a step's, so agent code can't set it.
-  - **Tests:** a new `tests/artifact-attempts.sh` checks every download of another job's artifact in every workflow, the `-wif.yml` copies included.
+  - **Tests:** a new `tests/artifact-attempts.sh` checks every artifact download in every workflow, the `-wif.yml` copies included, and fails on one it can't match to an upload rather than skipping it.
   - Callers need no change.
 
 ## 0.8.1

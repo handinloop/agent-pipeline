@@ -150,6 +150,7 @@ jobs:
       BRANCH: ${{ github.event.pull_request.head.ref }}
     outputs:
       sha: ${{ steps.pr.outputs.sha }}
+      attempt: ${{ github.run_attempt }}   # names its agent-out and agent-diag artifacts, which the publish job downloads
     steps:
       # The default branch, never the PR: the builder must not be able to rewrite its reviewer's instructions.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -461,12 +462,16 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
-          name: agent-out-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          # The review job's attempt, not this one's: re-running only a failed publish job keeps
+          # the review job, and its artifact, from the attempt before.
+          name: agent-out-qa-${{ github.run_id }}-${{ needs.review.outputs.attempt || github.run_attempt }}
           path: ${{ runner.temp }}/out
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
-          name: agent-diag-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          # The review job's attempt, not this one's: re-running only a failed publish job keeps
+          # the review job, and its artifact, from the attempt before.
+          name: agent-diag-qa-${{ github.run_id }}-${{ needs.review.outputs.attempt || github.run_attempt }}
           path: ${{ runner.temp }}/diag
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: router

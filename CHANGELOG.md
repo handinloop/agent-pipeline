@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Re-running only a failed job finds the earlier job's output in every workflow, not just the builder.** Artifacts carry the attempt number of the job that uploaded them, and re-running only a failed job keeps the jobs before it from the earlier attempt. The scoper, Jira scoper, CI fixer and QA downloaded with their own attempt's number, so after "Re-run failed jobs":
+  - a re-run publish job found no agent output and reported a quiet run ("the scoper wrote no spec", "no spec written", "no verdict written"), or, in the CI fixer, lost the fixer's question, though the agent had finished;
+  - a re-run scope or fix job couldn't find its input from the route, and failed.
+  - **The fix:** as in 0.8.0's builder, each uploading job outputs `attempt`, and each download names `needs.<job>.outputs.attempt`, falling back to the current attempt when that job didn't run. The output is GitHub's own run attempt, not a step's, so agent code can't set it.
+  - **Tests:** a new `tests/artifact-attempts.sh` checks every download of another job's artifact in every workflow, the `-wif.yml` copies included.
+  - Callers need no change.
+
 ## 0.8.1
 
 - **`scripts/create-labels.sh` creates `resolve-conflict`.** Its description in `starter/labels.json` was 107 characters and GitHub refuses one over 100, so the script failed at that label (the last in the file, so the others were created). The description is now 100 characters with the same meaning.

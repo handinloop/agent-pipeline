@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.1
+
 - **`scripts/create-labels.sh` creates `resolve-conflict`.** Its description in `starter/labels.json` was 107 characters and GitHub refuses one over 100, so the script failed at that label (the last in the file, so the others were created). The description is now 100 characters with the same meaning.
   - **Tests:** a new `tests/labels.sh` fails on any starter label GitHub would refuse: a name over 50 characters, a description over 100, or a color that isn't six hex digits. It also fails on a malformed file (not a non-empty array, or a label missing its name, description or color), which would otherwise pass as nothing too long.
   - **Upgrading callers:** if `create-labels.sh` failed for you at v0.8.0, run it again from this release, or create `resolve-conflict` by hand. A repository that already has the label needs no change.

@@ -66,7 +66,7 @@ on:
       model:
         description: 'Claude model for the agent.'
         type: string
-        default: claude-opus-5-5
+        default: claude-opus-5-6
       max-turns:
         description: 'Turn limit for one agent run.'
         type: number
@@ -167,7 +167,7 @@ jobs:
           # the route, and its artifact, from the attempt before.
           name: agent-in-jira-${{ github.run_id }}-${{ needs.route.outputs.attempt || github.run_attempt }}
           path: ${{ runner.temp }}/in
-      - uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+      - uses: anthropics/claude-code-action@42fe31ceb91c00e91831f65c280aa1daebd1b29f # main, 2026-12-22 (Claude Code 2.1.355)
         env:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:

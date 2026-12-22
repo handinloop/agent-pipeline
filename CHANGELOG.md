@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The default `model` inputs move to Claude Opus 5.6 and Sonnet 5.6.** `claude-opus-5-6` for the scoper, builder, QA and Jira scoper, and `claude-sonnet-5-6` for the CI fixer (from `claude-opus-5-5` and `claude-sonnet-5-5`), in the `-wif.yml` copies too. Prices per token are the same.
+  - **`claude-code-action` moves with them.** The 5.6 models need Claude Code 2.1.354 or later. The pinned v1.0.290 installs 2.1.332, and the newest release, v1.0.298, installs 2.1.345. So the pin is a commit on the action's `main` that installs 2.1.355, until a release includes it.
+  - **Upgrading callers:** callers that don't set `model` get the new models with no change. Opus 5.6 needs 30-day data retention: an organization with zero data retention that doesn't cover it gets an error. On a Claude Enterprise plan, an admin has to turn the 5.6 models on first. To stay on the 5.5 models, set `model: claude-opus-5-5` (or `claude-sonnet-5-5` for the CI fixer) in the caller.
+
 ## 0.8.2
 
 - **Re-running only a failed job finds the earlier job's output in every workflow, not just the builder.** Artifacts carry the attempt number of the job that uploaded them, and re-running only a failed job keeps the jobs before it from the earlier attempt. The scoper, Jira scoper, CI fixer and QA downloaded with their own attempt's number, so after "Re-run failed jobs":

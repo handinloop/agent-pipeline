@@ -111,7 +111,7 @@ hand-offs use the router App. Workflows that accept a bot's label check it came 
   CI fixer get `Bash(git:*)` and your `build-tools` (`make`, `npm`, `npx`, `node`, `go` and
   `python3` by default), and any of them runs arbitrary code: `git -c alias.x='!sh -c …' x` does too.
   So an agent in those jobs can read its environment, `/proc` and the builder App's token
-  (which `actions/checkout` writes into `.git/config`), whatever the deny rules say, and
+  (which `claude-code-action` gives it as `GH_TOKEN`), whatever the deny rules say, and
   whether a command with a redirection or a subshell is allowed is down to Claude Code's
   own parsing of `--allowedTools`. The scoper, QA and the Jira scoper have no shell. What
   bounds the builder is the token's scope (above), the required checks, and a person's

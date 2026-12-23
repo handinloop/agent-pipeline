@@ -288,7 +288,7 @@ jobs:
             note "Run $run, for this commit, finished with conclusion \`$conclusion\`. Its artifacts are in \`artifacts/\`, one folder each."
           fi
           echo "E2E evidence: run=${run:-none} status=${status:-none} conclusion=${conclusion:-none} downloaded=$got"
-      - uses: anthropics/claude-code-action@42fe31ceb91c00e91831f65c280aa1daebd1b29f # main, 2026-12-22 (Claude Code 2.1.355)
+      - uses: anthropics/claude-code-action@42fe31ceb91c00e91831f65c280aa1daebd1b29f # main, 20 commits after v1.0.298, 2026-12-22 (Claude Code 2.1.355)
         id: claude
         env:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"

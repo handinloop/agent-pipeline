@@ -207,7 +207,7 @@ jobs:
           # the route, and its artifact, from the attempt before.
           name: agent-in-scoper-${{ github.run_id }}-${{ needs.route.outputs.attempt || github.run_attempt }}
           path: ${{ runner.temp }}/in
-      - uses: anthropics/claude-code-action@42fe31ceb91c00e91831f65c280aa1daebd1b29f # main, 2026-12-22 (Claude Code 2.1.355)
+      - uses: anthropics/claude-code-action@42fe31ceb91c00e91831f65c280aa1daebd1b29f # main, 20 commits after v1.0.298, 2026-12-22 (Claude Code 2.1.355)
         id: claude
         env:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"

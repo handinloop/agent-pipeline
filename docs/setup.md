@@ -226,8 +226,8 @@ account, its logs or its images, could take these:
   that gets the `agent-qa` status. The CI fixer's `fix` hands it `head` and `stale`; a
   forged `stale` silences its stop comment. On the pool these are only as trustworthy as
   the pool.
-- **The builder's token** in `.git/config`, **the transcript** on disk and **the
-  repository's code.**
+- **The builder's token** in the job's environment and the runner's temp directory, **the
+  transcript** on disk and **the repository's code.**
 
 The router and pusher Apps' keys never reach it. No agent job reads them, not even to ask
 whether they are set (`tests/runs-on.sh`): a runner that evaluates such a check is sent
@@ -349,6 +349,9 @@ afterwards. A stage killed for memory ends as a lost runner.
   - `gh` for QA and the builder, which edits its PR with it; `jq` and `tar` for QA.
 
   JavaScript actions run on the runner's own Node.
+- **Git's own config, for QA.** It must not name a filter, diff, textconv or merge program
+  that isn't a full path outside the checkout, such as `diff.pdf.textconv=pdftotext`:
+  `claude-code-action` then stops before the agent starts. Git LFS's settings are fine.
 - **arm64.** Check that the `claude-code-action` this release pins, its Bun and the
   Claude Code installer run on arm64 before choosing an ARM pool.
 - **`setup-command` runs as written.** If it uses `apt-get`, `sudo` or Docker, give it a

@@ -350,8 +350,9 @@ afterwards. A stage killed for memory ends as a lost runner.
 
   JavaScript actions run on the runner's own Node.
 - **Git's own config, for QA.** It must not name a filter, diff, textconv or merge program
-  that isn't a full path outside the checkout, such as `diff.pdf.textconv=pdftotext`:
-  `claude-code-action` then stops before the agent starts. Git LFS's settings are fine.
+  that `claude-code-action` can't tell is safe, such as `diff.pdf.textconv=pdftotext`: it
+  then stops before the agent starts. Use the full path of a script outside the checkout.
+  Git LFS's settings are fine.
 - **arm64.** Check that the `claude-code-action` this release pins, its Bun and the
   Claude Code installer run on arm64 before choosing an ARM pool.
 - **`setup-command` runs as written.** If it uses `apt-get`, `sudo` or Docker, give it a

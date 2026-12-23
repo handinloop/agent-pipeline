@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0
+
 - **The default `model` inputs move to Claude Opus 5.6 and Sonnet 5.6.** `claude-opus-5-6` for the scoper, builder, QA and Jira scoper, and `claude-sonnet-5-6` for the CI fixer (from `claude-opus-5-5` and `claude-sonnet-5-5`), in the `-wif.yml` copies too. Prices per token are the same.
   - **`claude-code-action` moves with them.** The 5.6 models need Claude Code 2.1.354 or later. The pinned v1.0.290 installs 2.1.332, and the newest release, v1.0.298, installs 2.1.345. So the pin is a commit on the action's `main` that installs 2.1.355, until a release includes it. `tests/action-pin.sh` checks that every workflow uses the same pin.
   - **The builder and CI fixer push another way.** `claude-code-action` now takes the header `actions/checkout` leaves out of git's config while the agent runs, so git gets the token from the action's credential helper. It is the same builder App token, with the same permissions.

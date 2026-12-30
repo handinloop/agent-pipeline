@@ -411,9 +411,13 @@ webhook and its concurrency quota, or delete the variable.
 - **Change an approved spec:** edit it on the branch, then remove and re-add `agent:build`.
   That records a new approval.
 - **Let an agent change protected paths:** an admin or maintainer adds `allow:risk-2` to the
-  issue, then re-runs the failed `risk / protected-paths` check. The override counts only
+  issue, before `agent:build` where the spec needs it: each run reads the label as it starts
+  and tells the builder the override is set. A run that started without it stops at the first
+  protected path; add the label, then restart the build. If the change is already pushed,
+  re-run the failed `risk / protected-paths` check instead. The override counts only
   if the last person to add it has the admin or maintain role, and it is removed
-  automatically when the PR merges.
+  automatically when the PR merges. The CI fixer isn't given it: a fix that needs a
+  protected path is a person's.
 - **Ask for QA again:** an admin or maintainer adds `agent:qa` to the PR.
 - **QA passed but `protected-paths` or `spec / pin` failed:** the PR is
   `needs-human:blocked`, and QA's comment names each failing check. For

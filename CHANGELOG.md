@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The builder is told when `allow:risk-2` is set.** Its rules (`starter/.claude/agents/builder.md`, `CLAUDE.agent-rules.md`) let it change a risk:2 path only when its prompt says the person's override is set, and the prompt never did.
+  - **What went wrong:** the route read the label and the guard hook let the edits through (`ALLOW_RISK2`), but the agent, which may not read environment variables, usually stopped with "blocked path" and asked for a label that was already on. Restarting the build stopped it again.
+  - **The fix:** when the route finds the override (on the issue, last added by an admin or maintainer), the builder's prompt says it is set, and that it covers only the risk:2 paths the approved spec or a merge round's conflict calls for. Without it the prompt says nothing, and the builder still stops. Build, revise and merge rounds all get it. Who may set the override, and the required `protected-paths` check, don't change.
+  - **Tests:** a new `tests/risk2-override.sh` checks that the prompt states the override only on the route's `allow2`, in the words the starter's rules look for, in the `-wif.yml` copy too. `tests/builder-route.sh` covers who the override counts from.
+  - Callers need no change. Add `allow:risk-2` before `agent:build`: each run reads it as it starts.
+
 ## 0.9.0
 
 - **The default `model` inputs move to Claude Opus 5.6 and Sonnet 5.6.** `claude-opus-5-6` for the scoper, builder, QA and Jira scoper, and `claude-sonnet-5-6` for the CI fixer (from `claude-opus-5-5` and `claude-sonnet-5-5`), in the `-wif.yml` copies too. Prices per token are the same.

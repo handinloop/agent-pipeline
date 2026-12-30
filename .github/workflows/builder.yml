@@ -490,6 +490,7 @@ jobs:
             agent/issue-${{ env.N }} and its pull request, whose body says "Closes #${{ env.N }}";
             update the body with `gh pr edit agent/issue-${{ env.N }} --body-file <file>`.
             ${{ github.event_name == 'pull_request_target' && 'This is a merge round: do only what the merge-round section of builder.md says, no acceptance-criteria work.' || 'Tests first, then code; push as each acceptance criterion passes.' }}
+            ${{ needs.route.outputs.allow2 == 'true' && 'The person''s override is set (`allow:risk-2` is on the issue): you may change risk:2 paths where the approved spec, or a merge round''s conflict, calls for it, and nowhere else.' || '' }}
             Never edit ${{ inputs.spec-dir }}/ or .github/workflows/. Write any workflow change you
             need as a unified diff to ./.agent-out/workflow-changes.diff. Do not post comments.
             If blocked, write the escalation template (no marker line) to ./.agent-out/escalation.md and stop.

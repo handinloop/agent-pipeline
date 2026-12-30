@@ -90,6 +90,26 @@ new_case; repo; fx "issue_view" '{"state":"CLOSED","labels":[]}'
 approve 2026-11-27T10:00:00Z 2026-11-27T10:05:00Z
 expect "closed issue: refused" 'refused "is closed" && ! recorded'
 
+# allow:risk-2 on the issue reaches the build job as allow2, only when the last person to add
+# it is an admin or maintainer.
+override() { # $1 who added allow:risk-2 last, $2 their role; $3 "off" if the label isn't on now
+  local labels='[{"name":"allow:risk-2"}]'
+  [ "${3:-}" != off ] || labels='[]'
+  fx "issue_view" "{\"state\":\"OPEN\",\"labels\":$labels}"; fx "pr_list" '[]'
+  fx "repos/o/r/collaborators/$SENDER/permission" '{"role_name":"admin"}'
+  fx "repos/o/r/collaborators/$1/permission" "{\"role_name\":\"$2\"}"
+  fx "repos/o/r/issues/5/events?per_page=100" "[{\"event\":\"labeled\",\"label\":{\"name\":\"allow:risk-2\"},\"actor\":{\"login\":\"$1\"},\"created_at\":\"2026-11-27T10:04:00Z\"},
+    {\"event\":\"labeled\",\"label\":{\"name\":\"agent:build\"},\"actor\":{\"login\":\"$SENDER\"},\"created_at\":\"2026-11-27T10:05:00Z\"}]"
+  fx "repos/o/r/activity?ref=refs/heads/agent/issue-5&per_page=1" "[{\"after\":\"$SHA\",\"timestamp\":\"2026-11-27T10:00:00Z\"}]"
+  run_step "$wf" "$step"
+}
+new_case; repo; override maint1 maintain
+expect "allow:risk-2 from a maintainer: the build gets the override" '[ "$rc" = 0 ] && recorded && grep -qx allow2=true "$T/output"'
+new_case; repo; override bob write
+expect "allow:risk-2 from a write role: approved, but no override" 'recorded && grep -qx allow2=false "$T/output"'
+new_case; repo; override maint1 maintain off
+expect "allow:risk-2 taken off again: no override" 'recorded && grep -qx allow2=false "$T/output"'
+
 # A merge round: an admin or maintainer labels the PR `resolve-conflict`.
 mrepo() { # origin: main and agent/issue-5 (with the spec) both change a.txt; $1 also changes a workflow on main
   local o="$T/origin.git" w="$T/work" c=(-c user.name=t -c user.email=t@t)
